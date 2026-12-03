@@ -56,7 +56,7 @@ function hfWav(chunks,sr){let n=0;for(const c of chunks)n+=c.length;const step=s
  for(let i=0;i<m;i++){const a=Math.floor(i*step),b2=Math.max(a+1,Math.floor((i+1)*step));let v=0;for(let j=a;j<b2&&j<n;j++)v+=all[j];v/=(b2-a);out.setInt16(44+i*2,Math.max(-1,Math.min(1,v))*32767,true);}
  return new Blob([out],{type:'audio/wav'});}
 async function hfSend(chunks){HF.busy=true;HF.busyT=performance.now();hfShow('Trascrivo…');
- try{const hint=[...new Set(places().map(p=>p.name))].join(', '),ac=new AbortController(),to=setTimeout(()=>ac.abort(),15000);
+ try{const hint=nomiLuoghi().join(', '),ac=new AbortController(),to=setTimeout(()=>ac.abort(),15000);
   const r=await fetch('api/stt',{method:'POST',signal:ac.signal,headers:{'Content-Type':'audio/wav','X-Hint':encodeURIComponent('Echo Path, navigazione. Luoghi: '+hint).slice(0,1500)},body:hfWav(chunks,HF.sr)});
   clearTimeout(to);const t=((await r.json()).text||'').trim();dbg('trascritto: '+JSON.stringify(t));
   if(t.replace(/[\s.,!?…]/g,'').length<2){hfShow('In ascolto…');return;}

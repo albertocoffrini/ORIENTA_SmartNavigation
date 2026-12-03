@@ -43,12 +43,14 @@ WZ.steps=[
    <label class="switch" style="margin-top:12px">Ascoltami durante la navigazione<input type="checkbox" id="wVoiceOn"></label><div id="wLlm" class="small mut" style="margin-top:8px"></div>`;
   $('#wVoiceOn').checked=settings.voice;$('#wVoiceOn').onchange=e=>{settings.voice=e.target.checked;$('#voice').checked=settings.voice;saveSet();};
   llmCheck().then(()=>{const w=$('#wLlm');if(w)w.innerHTML=$('#llmInfo').innerHTML;});
-  const wTry=t=>{const ev=parseRules(t);$('#wMicT').innerHTML=`Ho sentito: «${esc(t)}»<br>`+(ev.length?wzOk('Ho capito: '+ev.map(describe).join(', ')):'Non l\'ho riconosciuta come frase sulla posizione: riprova.');
+  const wTry=async t=>{$('#wMicT').innerHTML=`Ho sentito: «${esc(t)}»<br>Controllo…`;let ev=[];
+   try{ev=(await chiediAlMac('api/regole',t)).eventi||[];}catch(e){$('#wMicT').innerHTML=`Ho sentito: «${esc(t)}»<br>Il Mac non risponde: controlla che il server sia acceso.`;return;}
+   $('#wMicT').innerHTML=`Ho sentito: «${esc(t)}»<br>`+(ev.length?wzOk('Ho capito: '+ev.join(', ')):'Non l\'ho riconosciuta come frase sulla posizione: riprova.');
    if(ev.length){settings.voice=true;$('#voice').checked=true;$('#wVoiceOn').checked=true;saveSet();wzDone();}};
   $('#wMicF').onsubmit=e=>{e.preventDefault();const v=$('#wMicIn').value.trim();if(v)wTry(v);};
   $('#wMic').onclick=async()=>{unlockSpeech();
    if(await hfCheck()){const T=$('#wMicT');if(HF.on&&HF.sink){hfStop();HF.sink=null;HF.liveEl=null;T.textContent='Fermato.';return;}
-    if(HF.on)hfStop();HF.liveEl=T;HF.sink=t=>{T.innerHTML='';wTry(t);if($('#wMicT').querySelector('.wz-ok')){hfStop();HF.sink=null;HF.liveEl=null;}};
+    if(HF.on)hfStop();HF.liveEl=T;HF.sink=async t=>{T.innerHTML='';await wTry(t);if($('#wMicT').querySelector('.wz-ok')){hfStop();HF.sink=null;HF.liveEl=null;}};
     if(await hfStart()){T.textContent='In ascolto… di\' «passo una porta a destra» (tocca di nuovo per fermare)';return;}HF.sink=null;HF.liveEl=null;}
    if(!SRec){$('#wMicT').textContent='Questo browser non ha il riconoscimento vocale: usa il campo qui sotto con il microfono della tastiera.';return;}
    try{speechSynthesis.cancel();ttsAudio.pause();}catch(e){}

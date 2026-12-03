@@ -1,149 +1,59 @@
 #!/usr/bin/env python3
-"""Echo Path: serve la pagina, fa da ponte verso Ollama e produce la voce sul Mac.
+"""Echo Path: serve la pagina al telefono e fa da ingresso al "cervello" sul Mac (cartella echopath/).
 
 Uso:
-    python3 server.py                       # porta 8000, modello qwen3.5:2b, voce Paola
+    python3 server.py                       # porta 8000, modello qwen3.5:2b
     python3 server.py --port 8000 --model qwen2.5:3b
 
-- /           la pagina (index.html)
-- /api/llm    frasi dette a voce -> Ollama (http://127.0.0.1:11434), che resta sul Mac
-- /api/stt    audio (wav 16 kHz) -> testo con Whisper sul Mac: serve all'ascolto continuo
-- /api/tts    testo -> audio con la voce neurale Piper (cartella voci/), molto più naturale
-              delle voci del telefono. Se Piper non c'è, la pagina usa la voce del telefono.
+Indirizzi:
+    /, /web/…, /dati/…   la pagina, il suo codice e gli ambienti
+    /api/agente          frase + stato del telefono → risposta e azioni (echopath/agente.py)
+    /api/regole          frase → osservazioni con le sole regole fisse (test del microfono)
+    /api/llm             stato di Ollama
+    /api/stt             audio → testo con Whisper (echopath/voce.py), per l'ascolto continuo
+    /api/tts             testo → voce Piper (echopath/voce.py)
+    /api/dbg             registro di prova dell'ascolto (finisce in debug-voce/)
 
-Piper è installato in .venv-tts: se lanci il server con il python di sistema, si riavvia
-da solo con quello dell'ambiente .venv-tts.
+Piper e Whisper sono installati in .venv-tts: se lanci il server con il python di sistema, si
+riavvia da solo con quello dell'ambiente .venv-tts.
 """
 import argparse
 import collections
-import io
 import json
 import os
-import shutil
-import subprocess
 import sys
 import threading
-import urllib.error
 import urllib.parse
-import urllib.request
-import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-os.environ.setdefault('HF_HUB_DISABLE_IMPLICIT_TOKEN', '1')  # il modello Whisper è pubblico: niente token
 HERE = Path(__file__).resolve().parent
-VENV_PY = HERE / '.venv-tts' / 'bin' / 'python'
+VENV = HERE / '.venv-tts'
 try:
-    from piper import PiperVoice
+    import piper  # noqa: F401  (solo per sapere se siamo già nell'ambiente giusto)
 except ImportError:
-    PiperVoice = None
-    if VENV_PY.exists() and Path(sys.prefix).resolve() != (HERE / '.venv-tts').resolve() and not os.environ.get('GRAFONAV_NO_REEXEC'):
-        os.environ['GRAFONAV_NO_REEXEC'] = '1'
-        os.execv(str(VENV_PY), [str(VENV_PY), str(Path(__file__).resolve()), *sys.argv[1:]])
+    if (VENV / 'bin' / 'python').exists() and Path(sys.prefix).resolve() != VENV.resolve() and not os.environ.get('ECHOPATH_NO_REEXEC'):
+        os.environ['ECHOPATH_NO_REEXEC'] = '1'
+        os.execv(str(VENV / 'bin' / 'python'), [str(VENV / 'bin' / 'python'), str(Path(__file__).resolve()), *sys.argv[1:]])
 
-try:
-    from faster_whisper import WhisperModel
-    import numpy as np
-except ImportError:
-    WhisperModel = None
-STT_MODEL = 'small'
-stt, stt_lock = None, threading.Lock()
-DBG_DIR = HERE / 'debug-voce'
-stt_n = 0
-BAD_STT = ('sottotitoli', 'amara.org', 'grazie per la visione', 'iscriviti', 'a cura di')
+from echopath import agente, voce            # noqa: E402
+from echopath.grafo import Mondo             # noqa: E402
+from echopath.luoghi import describe, parse_rules   # noqa: E402
 
 FILES = {'/': 'index.html', '/index.html': 'index.html'}
-STATIC_DIRS = ('web', 'dati')          # solo queste cartelle sono servite al telefono
+STATIC_DIRS = ('web', 'dati')                # solo queste cartelle sono servite al telefono
 TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8',
          '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'}
-OLLAMA = 'http://127.0.0.1:11434'
-MODEL = 'qwen3.5:2b'
-VOICE_FILE = HERE / 'voci' / 'it_IT-paola-medium.onnx'
-MAX_BODY = 160_000
+MAX_BODY = 3_000_000                         # il grafo del CNR con le stanze sta sotto 1 MB
 
-voice, voice_lock = None, threading.Lock()
-tts_cache = collections.OrderedDict()
-FFMPEG = shutil.which('ffmpeg')
-
-
-def ollama(path, body=None, timeout=60):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(OLLAMA + path, data, {'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
-
-
-def load_stt():
-    global stt
-    try:
-        stt = WhisperModel(STT_MODEL, device='cpu', compute_type='int8')
-        print(f'Ascolto continuo pronto (Whisper {STT_MODEL})')
-    except Exception as e:
-        print(f'Whisper non disponibile: {e}')
-
-
-def dbg(line):
-    try:
-        DBG_DIR.mkdir(exist_ok=True)
-        import time as _t
-        with open(DBG_DIR / 'registro.txt', 'a', encoding='utf-8') as f:
-            f.write(_t.strftime('%H:%M:%S ') + line + '\n')
-    except Exception:
-        pass
-
-
-def transcribe(raw, hint=''):
-    global stt_n
-    with wave.open(io.BytesIO(raw)) as w:
-        if w.getsampwidth() != 2 or w.getnchannels() != 1:
-            raise ValueError('serve wav mono 16 bit')
-        sr = w.getframerate()
-        a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
-    if sr != 16000:
-        a = np.interp(np.arange(0, len(a), sr / 16000), np.arange(len(a)), a).astype(np.float32)
-    stt_n += 1
-    try:  # conserva le ultime 40 frasi per capire i problemi
-        DBG_DIR.mkdir(exist_ok=True)
-        (DBG_DIR / f'frase-{stt_n % 40:02d}.wav').write_bytes(raw)
-    except Exception:
-        pass
-    dur, rms = len(a) / 16000, float(np.sqrt(np.mean(a ** 2))) if len(a) else 0
-    with stt_lock:
-        segs, _ = stt.transcribe(a, language='it', beam_size=1, vad_filter=True, condition_on_previous_text=False,
-                                 initial_prompt=(hint[:500] or None))
-        segs = list(segs)
-    keep = [x for x in segs if x.no_speech_prob < 0.5 and x.avg_logprob > -1.0 and x.compression_ratio < 2.4]
-    text = ' '.join(x.text.strip() for x in keep).strip()
-    if any(b in text.lower() for b in BAD_STT) or dur < 0.4:
-        text = ''
-    dbg(f'STT frase-{stt_n % 40:02d} {dur:.1f}s rms={rms:.3f} -> {text!r}  scartati=' +
-        repr([(x.text.strip(), round(x.no_speech_prob, 2), round(x.avg_logprob, 2)) for x in segs if x not in keep]))
-    return text
-
-
-def synth(text):
-    """Testo -> (audio, mime). mp3 se c'è ffmpeg (10 volte più leggero), altrimenti wav."""
-    if text in tts_cache:
-        tts_cache.move_to_end(text)
-        return tts_cache[text]
-    buf = io.BytesIO()
-    with voice_lock, wave.open(buf, 'wb') as w:
-        voice.synthesize_wav(text, w)
-    out = (buf.getvalue(), 'audio/wav')
-    if FFMPEG:
-        p = subprocess.run([FFMPEG, '-loglevel', 'error', '-i', 'pipe:0', '-codec:a', 'libmp3lame', '-b:a', '64k', '-f', 'mp3', 'pipe:1'],
-                           input=out[0], capture_output=True, timeout=20)
-        if p.returncode == 0 and p.stdout:
-            out = (p.stdout, 'audio/mpeg')
-    tts_cache[text] = out
-    while len(tts_cache) > 300:
-        tts_cache.popitem(last=False)
-    return out
+mondi = collections.OrderedDict()            # id del grafo (impronta calcolata dal telefono) → Mondo
+mondi_lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'EchoPath'
 
+    # ---------- risposte ----------
     def send_bytes(self, code, raw, ctype, cache='no-store'):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
@@ -155,29 +65,34 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, code, obj):
         self.send_bytes(code, json.dumps(obj, ensure_ascii=False).encode(), 'application/json')
 
+    def body(self, limit=MAX_BODY):
+        n = int(self.headers.get('Content-Length') or 0)
+        if n <= 0 or n > limit:
+            raise ValueError('richiesta vuota o troppo grande')
+        return self.rfile.read(n)
+
+    # ---------- GET ----------
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         path, q = url.path, urllib.parse.parse_qs(url.query)
         if path == '/api/llm':
-            try:
-                names = [m['name'] for m in ollama('/api/tags', timeout=3).get('models', [])]
-                return self.send_json(200, {'ok': MODEL in names, 'model': MODEL,
-                                            'error': None if MODEL in names else f'modello {MODEL} non scaricato: ollama pull {MODEL}'})
-            except Exception:
-                return self.send_json(200, {'ok': False, 'model': MODEL, 'error': 'Ollama non risponde: aprilo sul Mac'})
+            return self.send_json(200, agente.stato_modello())
         if path == '/api/stt':
-            return self.send_json(200, {'ok': stt is not None, 'model': STT_MODEL if stt else None})
+            return self.send_json(200, {'ok': voce.ascolto_pronto(), 'model': voce.STT_MODEL if voce.ascolto_pronto() else None})
         if path == '/api/tts':
             if 'status' in q:
-                return self.send_json(200, {'ok': voice is not None, 'voice': VOICE_FILE.stem if voice else None})
+                return self.send_json(200, {'ok': voce.voce_pronta(), 'voice': voce.nome_voce()})
             text = (q.get('t') or [''])[0].strip()[:400]
-            if voice is None or not text:
+            if not voce.voce_pronta() or not text:
                 return self.send_error(404)
             try:
-                raw, mime = synth(text)
+                raw, mime = voce.sintetizza(text)
             except Exception:
                 return self.send_error(500)
             return self.send_bytes(200, raw, mime, 'private, max-age=86400')
+        return self.static(path)
+
+    def static(self, path):
         name = FILES.get(path)
         if not name:
             rel = urllib.parse.unquote(path).lstrip('/')
@@ -188,59 +103,52 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         self.send_bytes(200, (HERE / name).read_bytes(), TYPES.get(Path(name).suffix, 'application/octet-stream'))
 
+    # ---------- POST ----------
     def do_POST(self):
-        if self.path.split('?')[0] == '/api/dbg':
-            n = int(self.headers.get('Content-Length') or 0)
-            if 0 < n < 20000:
-                dbg('TEL ' + self.rfile.read(n).decode('utf-8', 'replace').replace('\n', ' '))
-            return self.send_json(200, {'ok': True})
-        if self.path.split('?')[0] == '/api/stt':
-            n = int(self.headers.get('Content-Length') or 0)
-            if stt is None:
-                return self.send_json(503, {'error': 'Whisper non disponibile'})
-            if n <= 44 or n > 2_000_000:
-                return self.send_json(413, {'error': 'audio non valido'})
-            raw = self.rfile.read(n)
-            try:
-                hint = urllib.parse.unquote(self.headers.get('X-Hint') or '')
-                return self.send_json(200, {'text': transcribe(raw, hint)})
-            except Exception as e:
-                return self.send_json(400, {'error': str(e)[:200]})
-        if self.path.split('?')[0] != '/api/llm':
-            return self.send_error(404)
-        n = int(self.headers.get('Content-Length') or 0)
-        if n <= 0 or n > MAX_BODY:
-            return self.send_json(413, {'error': 'richiesta troppo grande'})
+        path = self.path.split('?')[0]
         try:
-            body = json.loads(self.rfile.read(n))
-            msgs = []
-            for m in body.get('messages', [])[:24]:
-                if m.get('role') not in ('system', 'user', 'assistant', 'tool'):
-                    continue
-                x = {'role': m['role'], 'content': str(m.get('content') or '')[:12000]}
-                if m['role'] == 'assistant' and isinstance(m.get('tool_calls'), list):
-                    x['tool_calls'] = m['tool_calls'][:6]
-                if m['role'] == 'tool' and m.get('tool_name'):
-                    x['tool_name'] = str(m['tool_name'])[:64]
-                msgs.append(x)
-            if not msgs:
-                raise ValueError
-        except Exception:
-            return self.send_json(400, {'error': 'richiesta non valida'})
-        req = {'model': MODEL, 'messages': msgs, 'stream': False, 'think': False, 'keep_alive': '30m',
-               'options': {'temperature': 0, 'num_predict': 300}}
-        if isinstance(body.get('format'), dict):
-            req['format'] = body['format']
-        if isinstance(body.get('tools'), list):
-            req['tools'] = body['tools'][:12]
+            if path in ('/api/agente', '/api/regole'):
+                return self.agente(solo_regole=path == '/api/regole')
+            if path == '/api/stt':
+                return self.stt()
+            if path == '/api/dbg':
+                voce.dbg('TEL ' + self.body(20000).decode('utf-8', 'replace').replace('\n', ' '))
+                return self.send_json(200, {'ok': True})
+        except ValueError as e:
+            return self.send_json(400, {'error': str(e)[:200]})
+        return self.send_error(404)
+
+    def agente(self, solo_regole=False):
+        req = json.loads(self.body())
+        mid, testo = str(req.get('mondo_id') or ''), str(req.get('testo') or '').strip()[:500]
+        if not testo:
+            raise ValueError('frase vuota')
+        with mondi_lock:
+            if isinstance(req.get('mondo'), dict):
+                mondi[mid] = Mondo(req['mondo'])
+                while len(mondi) > 8:
+                    mondi.popitem(last=False)
+            m = mondi.get(mid)
+        if m is None:            # il telefono rimanda la richiesta con il grafo completo
+            return self.send_json(409, {'serve_mondo': True})
+        if solo_regole:
+            evs = parse_rules(testo, m.luoghi)
+            return self.send_json(200, {'eventi': [describe(e) for e in evs]})
+        out = agente.rispondi(m, req.get('stato') or {}, testo, str(req.get('sessione') or ''), log=voce.dbg)
+        voce.dbg(f'AGENTE «{testo}» -> {json.dumps(out, ensure_ascii=False)}')
+        return self.send_json(200, out)
+
+    def stt(self):
+        if not voce.ascolto_pronto():
+            return self.send_json(503, {'error': 'Whisper non disponibile'})
+        raw = self.body(2_000_000)
+        if len(raw) <= 44:
+            raise ValueError('audio non valido')
+        hint = urllib.parse.unquote(self.headers.get('X-Hint') or '')
         try:
-            out = ollama('/api/chat', req)
-            m = out.get('message', {})
-            return self.send_json(200, {'content': m.get('content', ''), 'tool_calls': m.get('tool_calls') or [], 'model': MODEL})
-        except urllib.error.URLError:
-            return self.send_json(502, {'error': 'Ollama non risponde'})
+            return self.send_json(200, {'text': voce.trascrivi(raw, hint)})
         except Exception as e:
-            return self.send_json(502, {'error': str(e)[:200]})
+            return self.send_json(400, {'error': str(e)[:200]})
 
     def log_message(self, fmt, *args):
         if args and isinstance(args[0], str) and '/api/' in args[0]:
@@ -249,27 +157,18 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global MODEL, voice
-    ap = argparse.ArgumentParser(description='Echo Path: pagina + Ollama + voce')
+    ap = argparse.ArgumentParser(description='Echo Path: pagina + assistente + voce')
     ap.add_argument('--port', type=int, default=8000)
-    ap.add_argument('--model', default=MODEL)
+    ap.add_argument('--model', default=agente.MODEL)
     a = ap.parse_args()
-    MODEL = a.model
-    if PiperVoice and VOICE_FILE.exists():
-        voice = PiperVoice.load(str(VOICE_FILE))
-        print(f'Voce pronta: {VOICE_FILE.stem}' + ('' if FFMPEG else ' (senza ffmpeg: audio wav)'))
-    else:
-        print('Voce neurale non disponibile: la pagina userà la voce del telefono.')
-    if WhisperModel:
-        threading.Thread(target=load_stt, daemon=True).start()
-    else:
-        print('Ascolto continuo non disponibile: manca faster-whisper in .venv-tts')
-    try:  # carica il modello in memoria subito, così la prima frase è veloce
-        ollama('/api/chat', {'model': MODEL, 'messages': [{'role': 'user', 'content': 'ok'}], 'stream': False,
-                             'think': False, 'keep_alive': '30m', 'options': {'num_predict': 1}}, timeout=120)
-        print(f'Ollama pronto con {MODEL}')
+    agente.MODEL = a.model
+    print(voce.carica_voce())
+    threading.Thread(target=lambda: print(voce.carica_ascolto()), daemon=True).start()
+    try:
+        agente.prepara_modello()
+        print(f'Ollama pronto con {agente.MODEL}')
     except Exception:
-        print(f'Attenzione: Ollama non risponde o manca il modello {MODEL}. La pagina userà solo le regole.')
+        print(f"Attenzione: Ollama non risponde o manca il modello {agente.MODEL}. L'assistente userà solo le regole.")
     print(f'Echo Path su http://localhost:{a.port}  (Ctrl+C per fermare)')
     ThreadingHTTPServer(('0.0.0.0', a.port), Handler).serve_forever()
 

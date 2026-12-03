@@ -1,0 +1,156 @@
+"""Test del cervello di Echo Path sulla pianta di casa vera (dati/casa.js) e su quella del CNR.
+
+    python3 -m unittest echopath.test_agente            # regole e luoghi: istantanei, senza Ollama
+    ECHOPATH_TEST_MODELLO=1 python3 -m unittest echopath.test_agente   # anche le scelte del modello
+"""
+import json
+import os
+import re
+import unittest
+from pathlib import Path
+
+from echopath import agente
+from echopath.grafo import Mondo
+from echopath.luoghi import parse_route, parse_rules
+
+DATI = Path(__file__).resolve().parent.parent / 'dati'
+
+
+def carica(nome):
+    """Legge dati/<nome>.js e prepara il mondo come lo manda il telefono."""
+    s = (DATI / f'{nome}.js').read_text(encoding='utf-8')
+    g = json.loads(re.search(r'data: (\{.*\})\}\);', s, re.S).group(1))
+    return Mondo({'id': nome, 'title': g.get('title', nome), 'scale': g['scale'], 'nodes': g['nodes'], 'edges': g['edges'],
+                  'rooms': [{'name': r['name'], 'poly': r['poly'], 'label': r.get('label')} for r in g['plan']['rooms'] if r.get('name')]})
+
+
+CASA = carica('casa')
+FERMO = {'navigazione': False, 'partenza': 'ingresso', 'sensori_pronti': True}
+IN_NAV = {'navigazione': True, 'destinazione': 'cucina', 'nodo': 'soggiorno', 'stanza': 'Soggiorno / cottura', 'sicurezza': 0.7}
+
+
+class Luoghi(unittest.TestCase):
+    def test_nomi(self):
+        L = CASA.luoghi
+        self.assertEqual(L.node('cucina'), 'cucina')
+        self.assertEqual(L.node('camera da letto'), 'log')
+        self.assertEqual(L.node('la porta del bagno ospiti', 'la porta del bagno ospiti'), 'pB')   # "porta" detto: la porta
+        self.assertEqual(L.node('bagno ospiti'), 'bagno')                                           # non detto: la stanza
+        self.assertEqual(L.node('studio'), 'S1')                                                    # sinonimo di ufficio
+        self.assertIsNone(L.node('piscina'))
+
+    def test_percorso_detto(self):
+        R = parse_route("dall'ingresso girato verso il soggiorno alla camera da letto", CASA.luoghi)
+        nodi = tuple(CASA.luoghi.node(R[k], R[k]) for k in ('start', 'face', 'dest'))
+        self.assertEqual(nodi, ('ingresso', 'soggiorno', 'log'))
+
+    def test_regole(self):
+        ev = parse_rules('passo una porta a destra', CASA.luoghi)
+        self.assertEqual([(e['tipo'], e['lato']) for e in ev], [('porta', 'destra')])
+        ev = parse_rules('esco dal bagno', CASA.luoghi)
+        self.assertEqual(ev[0]['tipo'], 'esco_da')
+
+    def test_dijkstra(self):
+        r = CASA.route('ingresso', 'log')
+        self.assertEqual(r['path'][0], 'ingresso')
+        self.assertEqual(r['path'][-1], 'log')
+        self.assertGreater(r['len'], 3)
+
+    def test_cnr(self):
+        cnr = carica('cnr-b1')
+        self.assertGreater(len(cnr.nodes), 200)
+        self.assertIsNotNone(cnr.luoghi.node('stanza 62'))
+
+
+class Regole(unittest.TestCase):
+    """Le risposte senza modello (Ollama spento)."""
+
+    def test_percorso_prima_di_partire(self):
+        out = agente.rispondi_con_regole(CASA, FERMO, 'dalla cucina al bagno')
+        a = out['azioni'][0]
+        self.assertEqual((a['tipo'], a['partenza'], a['destinazione'], a['avvia']), ('imposta_percorso', 'cucina', 'S3', False))
+
+    def test_sono_qui_riposiziona(self):
+        out = agente.rispondi_con_regole(CASA, IN_NAV, 'sono in ufficio')
+        self.assertEqual(out['azioni'], [{'tipo': 'riposiziona', 'nodo': 'S1', 'verso': None}])
+
+    def test_sono_qui_con_direzione(self):
+        out = agente.rispondi_con_regole(CASA, IN_NAV, 'sono in cucina girato verso il soggiorno')
+        self.assertEqual(out['azioni'][0]['nodo'], 'cucina')
+        self.assertEqual(out['azioni'][0]['verso'], 'soggiorno')
+
+    def test_porta_con_nome(self):
+        for frase in ('sto attraversando la porta del bagno ospiti', "sono alla porta dell'ufficio"):
+            out = agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)
+            self.assertEqual(out['azioni'][0]['tipo'], 'riposiziona', frase)
+            self.assertIn(out['azioni'][0]['nodo'], ('pB', 'pS1'), frase)
+
+    def test_sono_qui_sempre_senza_modello(self):
+        out = agente.rispondi(CASA, IN_NAV, 'sono in ufficio', log=lambda *_: None)
+        self.assertEqual((out['fonte'], out['azioni'][0]['nodo']), ('regole', 'S1'))
+
+    def test_fermati_sempre(self):
+        for frase in ('fermati', 'ok basta', 'stop', 'annulla la navigazione'):
+            self.assertEqual(agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)['azioni'], [{'tipo': 'ferma'}], frase)
+        self.assertNotEqual(agente.comando_certo(CASA, IN_NAV, 'non fermarti'), {'tipo': 'ferma'})
+
+    def test_indizio_morbido(self):
+        out = agente.rispondi_con_regole(CASA, IN_NAV, 'passo una porta a sinistra')
+        a = out['azioni'][0]
+        self.assertEqual(a['tipo'], 'osservazioni')
+        self.assertEqual(a['eventi'][0]['lato'], 'sinistra')
+
+
+class Strumenti(unittest.TestCase):
+    """Gli strumenti chiamati direttamente (come farebbe il modello)."""
+
+    def test_best_path_parte(self):
+        t = agente.Turno(CASA, FERMO, 'portami in cucina')
+        res = t.esegui('best_path', {'destinazione': 'cucina'})
+        self.assertTrue(res['avviata'])
+        self.assertEqual(t.azioni[0]['destinazione'], 'cucina')
+        self.assertFalse(t.parla)                           # all'avvio parla già il telefono
+
+    def test_best_path_senza_sensori(self):
+        t = agente.Turno(CASA, {**FERMO, 'sensori_pronti': False}, 'portami in cucina')
+        res = t.esegui('best_path', {'destinazione': 'cucina'})
+        self.assertFalse(res['avviata'])
+        self.assertIn('Avvia', res['nota'])
+
+    def test_luogo_inventato(self):
+        t = agente.Turno(CASA, FERMO, 'portami in piscina')
+        self.assertFalse(t.esegui('best_path', {'destinazione': 'piscina'})['ok'])
+        self.assertEqual(t.azioni, [])
+
+    def test_aggiorna_non_inventa_il_luogo(self):
+        t = agente.Turno(CASA, IN_NAV, 'passo una porta a destra')
+        t.esegui('aggiorna_posizione', {'eventi': [{'tipo': 'porta', 'luogo': 'bagno', 'lato': 'sinistra'}]})
+        ev = t.azioni[0]['eventi'][0]
+        self.assertEqual(ev['luoghi'], [])                  # "bagno" non è stato detto
+        self.assertEqual(ev['lato'], 'destra')              # vale il lato detto, non quello del modello
+
+    def test_ferma(self):
+        t = agente.Turno(CASA, IN_NAV, 'fermati')
+        t.esegui('ferma_navigazione', {})
+        self.assertEqual(t.azioni, [{'tipo': 'ferma'}])
+
+
+@unittest.skipUnless(os.environ.get('ECHOPATH_TEST_MODELLO'), 'serve Ollama: ECHOPATH_TEST_MODELLO=1')
+class Modello(unittest.TestCase):
+    """Il modello sceglie lo strumento giusto (richiede Ollama acceso)."""
+
+    def chiedi(self, testo, stato):
+        return agente.rispondi_con_modello(CASA, stato, testo, sessione=f'test-{testo}', log=lambda *_: None)
+
+    def test_portami(self):
+        self.assertEqual([a['tipo'] for a in self.chiedi('portami in cucina', FERMO)['azioni']], ['imposta_percorso'])
+
+    def test_sono_qui(self):
+        self.assertEqual([a['tipo'] for a in self.chiedi('mi trovo nella camera da letto girata verso la porta', IN_NAV)['azioni']], ['riposiziona'])
+
+    def test_chiacchiera(self):
+        self.assertEqual(self.chiedi('ciao, come stai?', FERMO)['azioni'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()
