@@ -2,7 +2,7 @@
 """Crea l'ambiente Echo Path "CNR – Edificio B, piano 1" dai file di TRUST-Loc.
 
 Uso:
-    python3 cnr2echopath.py [percorso/TRUST-Loc]      (default: ../TRUST-Loc)
+    python3 strumenti/cnr2echopath.py [percorso/TRUST-Loc]      (default: TRUST-Loc accanto alla cartella del progetto)
 
 Fonti (lette, mai modificate):
   maps/visitor-map/registration-20261102-v0.1/visitor-map/map.svg            mappa del sito (layer "1" = primo piano)
@@ -15,14 +15,15 @@ Catena delle coordinate (la stessa di TRUST-Loc, README della registrazione):
   pianta Echo Path (metri) = (svg - origine) * s, con s = metri per unità SVG ricavato dalla stessa catena
 La georeferenziazione Echo Path (punti di controllo + trasformazione) è generata da questa catena.
 
-Scrive cnr-b1.json e aggiorna la copia incorporata in index.html. Solo libreria standard.
+Scrive dati/cnr-b1.json e dati/cnr-b1.js (il formato caricato dalla pagina). Solo libreria standard.
 """
 import json, math, re, sys, hashlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (HERE.parent / 'TRUST-Loc')
+PROJ = Path(__file__).resolve().parent.parent   # cartella del progetto
+DATI = PROJ / 'dati'
+ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (PROJ.parent / 'TRUST-Loc')
 REG = ROOT / 'maps/visitor-map/registration-20261102-v0.1/visitor-map'
 GRAPH = ROOT / 'shared_workspace/packages/b1-development-import-v0_1/DEVELOPMENT_GRAPH.json'
 ENV_ID, ENV_NAME = 'cnr-b1', 'CNR · Edificio B · piano 1'
@@ -332,15 +333,14 @@ graph = {'name': ENV_ID, 'title': ENV_NAME, 'units': 'm', 'scale': 1, 'image': N
          'provenance': {'map_svg_sha256': hashlib.sha256(svg_raw).hexdigest(), 'graph': GRAPH.name, 'graph_revision': G.get('base_revision'),
                         'meters_per_svg_unit': round(S, 6), 'origin_svg': [OX, OY], 'bridged_gaps_m': [b[2] for b in bridges],
                         'note': 'Grafo di sviluppo TRUST-Loc (live_navigation=false): completezza fisica non verificata.'}}
-(HERE / f'{ENV_ID}.json').write_text(json.dumps(graph, separators=(',', ':'), ensure_ascii=False))
+(DATI / f'{ENV_ID}.json').write_text(json.dumps(graph, separators=(',', ':'), ensure_ascii=False))
 
-page = HERE / 'index.html'
-html = page.read_text(encoding='utf-8')
-data = json.dumps(graph, separators=(',', ':'), ensure_ascii=False).replace('</', '<\\/')
-block = f'<script type="application/json" id="env-{ENV_ID}">{data}</script>'
-pat = re.compile(rf'<script type="application/json" id="env-{ENV_ID}">.*?</script>', re.S)
-html = pat.sub(lambda _: block, html) if pat.search(html) else html.replace('<script>\n//CORE-START', block + '\n<script>\n//CORE-START', 1)
-page.write_text(html, encoding='utf-8')
+data = json.dumps(graph, separators=(',', ':'), ensure_ascii=False)
+(DATI / f'{ENV_ID}.js').write_text('/* Generato da strumenti/cnr2echopath.py: non modificare a mano. */\n'
+                                  f'(window.ECHO_AMBIENTI = window.ECHO_AMBIENTI || []).push({{id: "{ENV_ID}", data: {data}}});\n', encoding='utf-8')
+# la pagina carica dati/*.js con un <script> in index.html: se l'ambiente è nuovo, va aggiunto lì
+if f'dati/{ENV_ID}.js' not in (PROJ / 'index.html').read_text(encoding='utf-8'):
+    print(f'Aggiungi in index.html:  <script src="dati/{ENV_ID}.js"></script>')
 
 named = sum(1 for n in out_nodes if not re.fullmatch(r'n\d+', n['name']))
 print(f'{ENV_NAME}: {W:.0f} x {H:.0f} m, {S*100:.2f} cm per unità SVG')

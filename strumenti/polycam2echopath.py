@@ -2,19 +2,20 @@
 """Converte lo SVG esportato da Polycam nella planimetria vettoriale di Echo Path.
 
 Uso:
-    python3 polycam2echopath.py "Floor Plan/[Polycam Floor Plan] 03_12_2026.svg"
+    python3 strumenti/polycam2echopath.py "Floor Plan/[Polycam Floor Plan] 03_12_2026.svg"
 
 Scrive:
-  - planimetria.svg      pianta pulita in metri (1 unità = 1 m), a livelli, apribile in Inkscape
-  - grafo-casa.json      aggiorna solo il campo "plan" (nodi, archi e georeferenziazione restano)
-  - index.html           aggiorna la copia incorporata, così la pagina funziona anche da file://
+  - dati/planimetria.svg   pianta pulita in metri (1 unità = 1 m), a livelli, apribile in Inkscape
+  - dati/grafo-casa.json   aggiorna solo il campo "plan" (nodi, archi e georeferenziazione restano)
+  - dati/casa.js           la stessa cosa, nel formato caricato dalla pagina (funziona anche da file://)
 
 Solo libreria standard. Coordinate: x verso destra, y verso il basso, in metri.
 """
 import hashlib, json, re, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent   # cartella del progetto
+DATI = ROOT / 'dati'
 PX_PER_M = 100.0                      # Polycam: barra "1 m" = 100 px
 
 WALL = 'rgb(92,95,116)'
@@ -176,13 +177,9 @@ def to_svg(plan):
 
 
 def embed(graph):
-    page = HERE / 'index.html'
-    html = page.read_text(encoding='utf-8')
-    data = json.dumps(graph, separators=(',', ':'), ensure_ascii=False).replace('</', '<\\/')
-    new, n = re.subn(r'const DEFAULT_GRAPH=.*?;\n', lambda _: f'const DEFAULT_GRAPH={data};\n', html, count=1, flags=re.S)
-    if n != 1:
-        sys.exit('index.html: riga "const DEFAULT_GRAPH=" non trovata')
-    page.write_text(new, encoding='utf-8')
+    data = json.dumps(graph, separators=(',', ':'), ensure_ascii=False)
+    (DATI / 'casa.js').write_text('/* Generato da strumenti/polycam2echopath.py: non modificare a mano. */\n'
+                                  f'(window.ECHO_AMBIENTI = window.ECHO_AMBIENTI || []).push({{id: "casa", data: {data}}});\n', encoding='utf-8')
 
 
 def main():
@@ -191,8 +188,8 @@ def main():
     src = Path(sys.argv[1]).read_text(encoding='utf-8')
     plan = parse(src)
     plan['stamp'] = hashlib.sha256((src + json.dumps(NAMES) + json.dumps(EXTRA_DOORS)).encode()).hexdigest()[:16]
-    (HERE / 'planimetria.svg').write_text(to_svg(plan), encoding='utf-8')
-    gpath = HERE / 'grafo-casa.json'
+    (DATI / 'planimetria.svg').write_text(to_svg(plan), encoding='utf-8')
+    gpath = DATI / 'grafo-casa.json'
     graph = json.loads(gpath.read_text(encoding='utf-8')) if gpath.exists() else {}
     graph.update({'units': 'm', 'scale': 1, 'image': None, 'plan': plan})
     x0, y0, x1, y1 = bbox(plan)

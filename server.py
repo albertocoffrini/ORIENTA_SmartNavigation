@@ -52,8 +52,10 @@ DBG_DIR = HERE / 'debug-voce'
 stt_n = 0
 BAD_STT = ('sottotitoli', 'amara.org', 'grazie per la visione', 'iscriviti', 'a cura di')
 
-FILES = {'/': 'index.html', '/index.html': 'index.html', '/grafo-casa.json': 'grafo-casa.json'}
-TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json'}
+FILES = {'/': 'index.html', '/index.html': 'index.html'}
+STATIC_DIRS = ('web', 'dati')          # solo queste cartelle sono servite al telefono
+TYPES = {'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8',
+         '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'}
 OLLAMA = 'http://127.0.0.1:11434'
 MODEL = 'qwen3.5:2b'
 VOICE_FILE = HERE / 'voci' / 'it_IT-paola-medium.onnx'
@@ -177,6 +179,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(500)
             return self.send_bytes(200, raw, mime, 'private, max-age=86400')
         name = FILES.get(path)
+        if not name:
+            rel = urllib.parse.unquote(path).lstrip('/')
+            f = (HERE / rel).resolve()
+            if rel.split('/')[0] in STATIC_DIRS and f.is_relative_to(HERE) and f.suffix in TYPES:
+                name = str(f.relative_to(HERE))
         if not name or not (HERE / name).is_file():
             return self.send_error(404)
         self.send_bytes(200, (HERE / name).read_bytes(), TYPES.get(Path(name).suffix, 'application/octet-stream'))
