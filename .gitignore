@@ -1,0 +1,9 @@
+# ambienti e cache
+.venv-tts/
+__pycache__/
+*.pyc
+.DS_Store
+# modelli voce (grandi, si riscaricano)
+voci/*.onnx
+# registri di prova dell'ascolto (contengono la tua voce)
+debug-voce/
