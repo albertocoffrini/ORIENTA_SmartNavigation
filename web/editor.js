@@ -66,7 +66,7 @@ $('#nName').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
 $('#nType').onchange=e=>{const n=graph.nodes.find(n=>n.id===sel);if(n){n.type=e.target.value;saveGraph();drawEd();}};
 $('#nDel').onclick=()=>sel&&delNode(sel);
 $('#fJson').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>useGraph(JSON.parse(t),'Grafo importato.'))
- .catch(()=>setHint('File non valido: serve un JSON esportato da Echo Path.'));e.target.value='';};
+ .catch(()=>setHint('File non valido: serve un JSON esportato da Orienta.'));e.target.value='';};
 function download(name,obj,type='application/json'){const b=new Blob([JSON.stringify(obj)],{type}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);}
 $('#bExport').onclick=()=>download(`grafo-${graph.name||'casa'}.json`,graph);
 let newArm=0;$('#bNew').onclick=()=>{const b=$('#bNew');if(Date.now()-newArm>3000){newArm=Date.now();b.textContent='Tocca ancora per confermare';setTimeout(()=>b.textContent='Svuota grafo',3000);$('#fileMenu').classList.add('show');return;}

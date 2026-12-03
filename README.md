@@ -1,4 +1,4 @@
-# Echo Path
+# Orienta
 
 Navigazione a piedi al chiuso, guidata dalla voce. Il telefono conta i passi e le svolte e stima la
 posizione sul grafo dei percorsi; tu puoi parlargli ("portami in cucina", "sono in ufficio",
@@ -25,11 +25,11 @@ faster-whisper (voce e ascolto).
 | `web/conversazione.js` | manda la frase al Mac ed esegue le azioni ricevute; chat | telefono |
 | `web/ascolto.js`, `web/voce.js` | microfono sempre aperto, voce in uscita | telefono |
 | `web/mappa.js`, `web/editor.js`, `web/procedura.js`, `web/base.js`, `web/avvio.js` | disegno, sezione Pianta, procedura guidata, avvio | telefono |
-| `echopath/agente.py` | **l'assistente**: Ollama + strumenti (`best_path`, `sono_qui`, …) → azioni | Mac |
-| `echopath/luoghi.py` | nomi dei luoghi, regole fisse per le frasi tipiche | Mac |
-| `echopath/grafo.py` | grafo, percorso più breve, nomi dei punti | Mac |
-| `echopath/relativa.py` | «ho l'ufficio alle spalle», «appena passato a sinistra» → tratti di grafo con il verso | Mac |
-| `echopath/voce.py` | Whisper (ascolto) e Piper (voce) | Mac |
+| `orienta/agente.py` | **l'assistente**: Ollama + strumenti (`best_path`, `sono_qui`, …) → azioni | Mac |
+| `orienta/luoghi.py` | nomi dei luoghi, regole fisse per le frasi tipiche | Mac |
+| `orienta/grafo.py` | grafo, percorso più breve, nomi dei punti | Mac |
+| `orienta/relativa.py` | «ho l'ufficio alle spalle», «appena passato a sinistra» → tratti di grafo con il verso | Mac |
+| `orienta/voce.py` | Whisper (ascolto) e Piper (voce) | Mac |
 | `server.py` | serve la pagina e gli indirizzi `/api/…` | Mac |
 | `dati/` | ambienti: casa (`casa.js`) e CNR (`cnr-b1.js`), più i JSON e la planimetria | — |
 | `strumenti/` | convertitori: Polycam → casa, TRUST-Loc → CNR | Mac |
@@ -39,8 +39,8 @@ Sensori e filtro restano sul telefono perché devono reagire a ogni passo senza 
 ## Test
 
 ```
-python3 -m unittest echopath.test_agente                              # regole e luoghi, istantanei
-ECHOPATH_TEST_MODELLO=1 python3 -m unittest echopath.test_agente      # anche le scelte del modello (serve Ollama)
+python3 -m unittest orienta.test_agente                              # regole e luoghi, istantanei
+ORIENTA_TEST_MODELLO=1 python3 -m unittest orienta.test_agente      # anche le scelte del modello (serve Ollama)
 ```
 
 ## Dati privati

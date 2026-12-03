@@ -1,4 +1,4 @@
-"""L'assistente di Echo Path: chat libera con Ollama più strumenti (tool calling).
+"""L'assistente di Orienta: chat libera con Ollama più strumenti (tool calling).
 
 Il telefono manda la frase e una fotografia dello stato (dove pensa che tu sia, destinazione, …).
 Qui il modello decide se rispondere e basta o usare uno strumento; gli strumenti non toccano il
@@ -215,7 +215,7 @@ class Turno:
         """Istruzioni fisse (uguali a ogni frase: Ollama può riusare il calcolo già fatto)."""
         m = self.m
         stanze = [p.name for p in m.luoghi.list if not (p.kind == 'node' and p.obj.get('type') == 'porta')]
-        return f"""Sei Echo Path, assistente vocale che guida a piedi una persona in un edificio ({m.title}). Parli italiano.
+        return f"""Sei Orienta, assistente vocale che guida a piedi una persona in un edificio ({m.title}). Parli italiano.
 Le risposte sono lette ad alta voce mentre cammina: massimo due frasi brevi (meno di 25 parole), niente markdown.
 Parla alla persona: «sei in …», «gira a …», mai «sono in …». Usa forme neutre, senza maschile o femminile («ci sei quasi», non «sei arrivato/a»).
 Se chiede quali luoghi ci sono, nominane quattro o cinque dall'elenco Luoghi.

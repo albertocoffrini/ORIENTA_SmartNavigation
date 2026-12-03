@@ -1,5 +1,5 @@
 /* Conversazione sul telefono.
-   Il "cervello" (capire la frase, scegliere gli strumenti, Ollama) è sul Mac: echopath/agente.py.
+   Il "cervello" (capire la frase, scegliere gli strumenti, Ollama) è sul Mac: orienta/agente.py.
    Qui: si manda la frase con lo stato del telefono, si eseguono le AZIONI ricevute sul filtro a
    particelle e sulla mappa, si mostra la chat. Più il microfono "a tocco" del browser. */
 
@@ -220,7 +220,7 @@ function chatLine(who, text) {
   if (run) run.log.events.push({ t: nowS(), type: who === 'me' ? 'utente' : 'risposta', text });
 }
 
-/* ---------- dialogo con il cervello sul Mac (echopath/agente.py) ---------- */
+/* ---------- dialogo con il cervello sul Mac (orienta/agente.py) ---------- */
 const LLM = { ok: false, model: null, checked: false };
 async function llmCheck() {
   LLM.checked = true;
@@ -345,7 +345,7 @@ async function handleUtterance(text) {
     if (live) { live.textContent = o.risposta; live.style.display = 'block'; clearTimeout(AG.tm); AG.tm = setTimeout(() => (live.style.display = 'none'), 7000); }
   } catch (e) {
     dbg('errore assistente ' + e);
-    const a = 'Non riesco a parlare con Echo Path sul Mac: controlla che il server sia acceso.';
+    const a = 'Non riesco a parlare con Orienta sul Mac: controlla che il server sia acceso.';
     chatLine('bot', a); say(a);
   } finally { AG.busy = false; conv.state(); }
 }

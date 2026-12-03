@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Avvia Echo Path per il telefono attraverso Tailscale (indirizzo https privato e fisso).
+# Avvia Orienta per il telefono attraverso Tailscale (indirizzo https privato e fisso).
 # Uso:  ./avvia-telefono.sh        Ctrl+C per fermare
 cd "${0:A:h}"
 TS=$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
@@ -17,10 +17,10 @@ echo
 echo "     Apri sul telefono:  ${URL:-(vedi 'tailscale serve status')}"
 echo "     (sul telefono l'app Tailscale deve essere attiva)"
 echo
-# un Echo Path rimasto acceso userebbe il codice vecchio: lo chiudo
+# un Orienta rimasto acceso userebbe il codice vecchio: lo chiudo
 OLD=$(lsof -ti tcp:8000 -sTCP:LISTEN 2>/dev/null)
 if [[ -n "$OLD" ]] && ps -p $OLD -o command= | grep -q "server.py"; then
-  echo "     Chiudo il server Echo Path ancora acceso (codice vecchio)…"; kill $OLD; sleep 1
+  echo "     Chiudo il server Orienta ancora acceso (codice vecchio)…"; kill $OLD; sleep 1
 fi
 echo "3/3  Avvio il server (pagina, Ollama, voce)…"
 PYTHONUNBUFFERED=1 exec python3 server.py --port 8000

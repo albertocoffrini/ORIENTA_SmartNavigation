@@ -7,7 +7,7 @@ function fixGraph(g){g=Object.assign(blank(),g);g.plan=Object.assign(blank().pla
  g.nextId=Math.max(g.nextId||1,...g.nodes.map(n=>+(String(n.id).match(/^n(\d+)$/)||[0,0])[1]+1));return g;}
 /* all'avvio: grafo salvato solo se ha già la planimetria vettoriale, altrimenti la casa predefinita (niente PNG) */
 /* ambienti: quelli caricati dai file in dati/ (casa.js, cnr-b1.js, …) */
-const ENVS=(window.ECHO_AMBIENTI||[]).map(a=>({id:a.id,title:a.id==='casa'?'Casa':(a.data.title||a.id),data:()=>a.data}));
+const ENVS=(window.ORIENTA_AMBIENTI||[]).map(a=>({id:a.id,title:a.id==='casa'?'Casa':(a.data.title||a.id),data:()=>a.data}));
 let envId=LS.get('gn.env','casa');if(!ENVS.some(e=>e.id===envId))envId='casa';
 const envKey=id=>id==='casa'?'gn.graph':'gn.graph.'+id,envOf=id=>ENVS.find(e=>e.id===id);
 function envGraph(id){const s=LS.get(envKey(id),null),d=clone(envOf(id).data());

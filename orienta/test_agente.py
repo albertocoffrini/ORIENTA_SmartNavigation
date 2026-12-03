@@ -1,7 +1,7 @@
-"""Test del cervello di Echo Path sulla pianta di casa vera (dati/casa.js) e su quella del CNR.
+"""Test del cervello di Orienta sulla pianta di casa vera (dati/casa.js) e su quella del CNR.
 
-    python3 -m unittest echopath.test_agente            # regole e luoghi: istantanei, senza Ollama
-    ECHOPATH_TEST_MODELLO=1 python3 -m unittest echopath.test_agente   # anche le scelte del modello
+    python3 -m unittest orienta.test_agente            # regole e luoghi: istantanei, senza Ollama
+    ORIENTA_TEST_MODELLO=1 python3 -m unittest orienta.test_agente   # anche le scelte del modello
 """
 import json
 import os
@@ -9,9 +9,9 @@ import re
 import unittest
 from pathlib import Path
 
-from echopath import agente
-from echopath.grafo import Mondo
-from echopath.luoghi import parse_route, parse_rules
+from orienta import agente
+from orienta.grafo import Mondo
+from orienta.luoghi import parse_route, parse_rules
 
 DATI = Path(__file__).resolve().parent.parent / 'dati'
 
@@ -183,7 +183,7 @@ class Relativa(unittest.TestCase):
         self.assertEqual(out['azioni'][0]['tipo'], 'riposiziona')
 
 
-@unittest.skipUnless(os.environ.get('ECHOPATH_TEST_MODELLO'), 'serve Ollama: ECHOPATH_TEST_MODELLO=1')
+@unittest.skipUnless(os.environ.get('ORIENTA_TEST_MODELLO'), 'serve Ollama: ORIENTA_TEST_MODELLO=1')
 class Modello(unittest.TestCase):
     """Il modello sceglie lo strumento giusto (richiede Ollama acceso)."""
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Echo Path: serve la pagina al telefono e fa da ingresso al "cervello" sul Mac (cartella echopath/).
+"""Orienta: serve la pagina al telefono e fa da ingresso al "cervello" sul Mac (cartella orienta/).
 
 Uso:
     python3 server.py                       # porta 8000, modello qwen3:8b
@@ -7,11 +7,11 @@ Uso:
 
 Indirizzi:
     /, /web/…, /dati/…   la pagina, il suo codice e gli ambienti
-    /api/agente          frase + stato del telefono → risposta e azioni (echopath/agente.py)
+    /api/agente          frase + stato del telefono → risposta e azioni (orienta/agente.py)
     /api/regole          frase → osservazioni con le sole regole fisse (test del microfono)
     /api/llm             stato di Ollama
-    /api/stt             audio → testo con Whisper (echopath/voce.py), per l'ascolto continuo
-    /api/tts             testo → voce Piper (echopath/voce.py)
+    /api/stt             audio → testo con Whisper (orienta/voce.py), per l'ascolto continuo
+    /api/tts             testo → voce Piper (orienta/voce.py)
     /api/dbg             registro di prova dell'ascolto (finisce in debug-voce/)
 
 Piper e Whisper sono installati in .venv-tts: se lanci il server con il python di sistema, si
@@ -32,13 +32,13 @@ VENV = HERE / '.venv-tts'
 try:
     import piper  # noqa: F401  (solo per sapere se siamo già nell'ambiente giusto)
 except ImportError:
-    if (VENV / 'bin' / 'python').exists() and Path(sys.prefix).resolve() != VENV.resolve() and not os.environ.get('ECHOPATH_NO_REEXEC'):
-        os.environ['ECHOPATH_NO_REEXEC'] = '1'
+    if (VENV / 'bin' / 'python').exists() and Path(sys.prefix).resolve() != VENV.resolve() and not os.environ.get('ORIENTA_NO_REEXEC'):
+        os.environ['ORIENTA_NO_REEXEC'] = '1'
         os.execv(str(VENV / 'bin' / 'python'), [str(VENV / 'bin' / 'python'), str(Path(__file__).resolve()), *sys.argv[1:]])
 
-from echopath import agente, voce            # noqa: E402
-from echopath.grafo import Mondo             # noqa: E402
-from echopath.luoghi import describe, parse_rules   # noqa: E402
+from orienta import agente, voce            # noqa: E402
+from orienta.grafo import Mondo             # noqa: E402
+from orienta.luoghi import describe, parse_rules   # noqa: E402
 
 FILES = {'/': 'index.html', '/index.html': 'index.html'}
 STATIC_DIRS = ('web', 'dati')                # solo queste cartelle sono servite al telefono
@@ -51,7 +51,7 @@ mondi_lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'EchoPath'
+    server_version = 'Orienta'
 
     # ---------- risposte ----------
     def send_bytes(self, code, raw, ctype, cache='no-store'):
@@ -157,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Echo Path: pagina + assistente + voce')
+    ap = argparse.ArgumentParser(description='Orienta: pagina + assistente + voce')
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--model', default=agente.MODEL)
     a = ap.parse_args()
@@ -169,7 +169,7 @@ def main():
         print(f'Ollama pronto con {agente.MODEL}')
     except Exception:
         print(f"Attenzione: Ollama non risponde o manca il modello {agente.MODEL}. L'assistente userà solo le regole.")
-    print(f'Echo Path su http://localhost:{a.port}  (Ctrl+C per fermare)')
+    print(f'Orienta su http://localhost:{a.port}  (Ctrl+C per fermare)')
     ThreadingHTTPServer(('0.0.0.0', a.port), Handler).serve_forever()
 
 

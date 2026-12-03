@@ -1,4 +1,4 @@
-"""Voce sul Mac: Whisper per capire quello che dici, Piper per far parlare Echo Path.
+"""Voce sul Mac: Whisper per capire quello che dici, Piper per far parlare Orienta.
 
 Entrambi sono facoltativi: se mancano, la pagina usa il microfono a tocco e la voce del telefono.
 Sono installati in .venv-tts (vedi server.py, che si riavvia da solo con quel Python).

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Converte lo SVG esportato da Polycam nella planimetria vettoriale di Echo Path.
+"""Converte lo SVG esportato da Polycam nella planimetria vettoriale di Orienta.
 
 Uso:
-    python3 strumenti/polycam2echopath.py "Floor Plan/[Polycam Floor Plan] 03_12_2026.svg"
+    python3 strumenti/polycam2orienta.py "Floor Plan/[Polycam Floor Plan] 03_12_2026.svg"
 
 Scrive:
   - dati/planimetria.svg   pianta pulita in metri (1 unità = 1 m), a livelli, apribile in Inkscape
@@ -178,8 +178,8 @@ def to_svg(plan):
 
 def embed(graph):
     data = json.dumps(graph, separators=(',', ':'), ensure_ascii=False)
-    (DATI / 'casa.js').write_text('/* Generato da strumenti/polycam2echopath.py: non modificare a mano. */\n'
-                                  f'(window.ECHO_AMBIENTI = window.ECHO_AMBIENTI || []).push({{id: "casa", data: {data}}});\n', encoding='utf-8')
+    (DATI / 'casa.js').write_text('/* Generato da strumenti/polycam2orienta.py: non modificare a mano. */\n'
+                                  f'(window.ORIENTA_AMBIENTI = window.ORIENTA_AMBIENTI || []).push({{id: "casa", data: {data}}});\n', encoding='utf-8')
 
 
 def main():

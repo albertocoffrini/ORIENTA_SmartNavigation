@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Crea l'ambiente Echo Path "CNR – Edificio B, piano 1" dai file di TRUST-Loc.
+"""Crea l'ambiente Orienta "CNR – Edificio B, piano 1" dai file di TRUST-Loc.
 
 Uso:
-    python3 strumenti/cnr2echopath.py [percorso/TRUST-Loc]      (default: TRUST-Loc accanto alla cartella del progetto)
+    python3 strumenti/cnr2orienta.py [percorso/TRUST-Loc]      (default: TRUST-Loc accanto alla cartella del progetto)
 
 Fonti (lette, mai modificate):
   maps/visitor-map/registration-20261102-v0.1/visitor-map/map.svg            mappa del sito (layer "1" = primo piano)
@@ -12,8 +12,8 @@ Fonti (lette, mai modificate):
 Catena delle coordinate (la stessa di TRUST-Loc, README della registrazione):
   [x_svg, y_svg] = [col, riga, 1] @ M          (M = matrice B1)
   lon = tie_x + col*Sx ,  lat = tie_y - riga*Sy
-  pianta Echo Path (metri) = (svg - origine) * s, con s = metri per unità SVG ricavato dalla stessa catena
-La georeferenziazione Echo Path (punti di controllo + trasformazione) è generata da questa catena.
+  pianta Orienta (metri) = (svg - origine) * s, con s = metri per unità SVG ricavato dalla stessa catena
+La georeferenziazione Orienta (punti di controllo + trasformazione) è generata da questa catena.
 
 Scrive dati/cnr-b1.json e dati/cnr-b1.js (il formato caricato dalla pagina). Solo libreria standard.
 """
@@ -309,7 +309,7 @@ if CAND.exists():
         if math.hypot(n['x'] - x, n['y'] - y) < 0.3 and re.fullmatch(r'n\d+', n['name']):
             n['name'] = 'punto ' + f['properties']['id']
 
-# ---------------------------------------------------------------- pianta Echo Path
+# ---------------------------------------------------------------- pianta Orienta
 plan_rooms = []
 for r in rooms_svg:
     poly = [P(*p) for p in r['poly']]
@@ -336,8 +336,8 @@ graph = {'name': ENV_ID, 'title': ENV_NAME, 'units': 'm', 'scale': 1, 'image': N
 (DATI / f'{ENV_ID}.json').write_text(json.dumps(graph, separators=(',', ':'), ensure_ascii=False))
 
 data = json.dumps(graph, separators=(',', ':'), ensure_ascii=False)
-(DATI / f'{ENV_ID}.js').write_text('/* Generato da strumenti/cnr2echopath.py: non modificare a mano. */\n'
-                                  f'(window.ECHO_AMBIENTI = window.ECHO_AMBIENTI || []).push({{id: "{ENV_ID}", data: {data}}});\n', encoding='utf-8')
+(DATI / f'{ENV_ID}.js').write_text('/* Generato da strumenti/cnr2orienta.py: non modificare a mano. */\n'
+                                  f'(window.ORIENTA_AMBIENTI = window.ORIENTA_AMBIENTI || []).push({{id: "{ENV_ID}", data: {data}}});\n', encoding='utf-8')
 # la pagina carica dati/*.js con un <script> in index.html: se l'ambiente è nuovo, va aggiunto lì
 if f'dati/{ENV_ID}.js' not in (PROJ / 'index.html').read_text(encoding='utf-8'):
     print(f'Aggiungi in index.html:  <script src="dati/{ENV_ID}.js"></script>')

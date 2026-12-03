@@ -1,7 +1,7 @@
 /* Ascolto continuo a mani libere (microfono sempre aperto + Whisper sul Mac) e pulsanti del microfono. */
 /* ===== Ascolto continuo a mani libere: il microfono resta aperto, la pagina capisce da sola
    quando inizi e finisci di parlare (energia della voce rispetto al rumore di fondo) e manda
-   ogni frase a Whisper sul Mac. Mentre Echo Path parla o pensa, l'ascolto è in pausa. ===== */
+   ogni frase a Whisper sul Mac. Mentre Orienta parla o pensa, l'ascolto è in pausa. ===== */
 const HF={on:false,ok:null,stream:null,ctx:null,proc:null,noise:0.006,act:false,loud:0,quiet:0,buf:[],pre:[],hold:0,sr:48000,busy:false,speaking:false,sayT:-1e9,lastCb:0,sink:null,liveEl:null,busyT:0};
 function dbg(t){try{fetch('api/dbg',{method:'POST',body:String(t).slice(0,4000),keepalive:true}).catch(()=>{});}catch(e){}}
 function hfWhy(){const tr=HF.stream&&HF.stream.getAudioTracks()[0],now=performance.now();
@@ -28,7 +28,7 @@ async function hfChain(){
  HF.proc.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);const now=performance.now();HF.lastCb=now;if(!HF.on)return;
   const x=new Float32Array(e.inputBuffer.getChannelData(0));let q=0;for(let i=0;i<x.length;i++)q+=x[i]*x[i];const rms=Math.sqrt(q/x.length);
   const f=$('#vFab');if(f)f.style.boxShadow=`0 0 0 ${Math.min(18,Math.round(rms/Math.max(HF.noise,0.003)*2))}px rgba(220,38,38,.25)`;
-  // pausa mentre Echo Path parla o pensa, ma mai bloccata per sempre
+  // pausa mentre Orienta parla o pensa, ma mai bloccata per sempre
   const fresh=now-HF.sayT<20000;
   if(HF.speaking||(fresh&&(speechSynthesis.speaking||speechSynthesis.pending||ttsPlaying()))||((AG.busy||HF.busy)&&now-HF.busyT<30000)){HF.hold=now+600;}
   if(now<HF.hold){HF.act=false;HF.buf=[];HF.pre=[];HF.loud=0;return;}
@@ -57,7 +57,7 @@ function hfWav(chunks,sr){let n=0;for(const c of chunks)n+=c.length;const step=s
  return new Blob([out],{type:'audio/wav'});}
 async function hfSend(chunks){HF.busy=true;HF.busyT=performance.now();hfShow('Trascrivo…');
  try{const hint=nomiLuoghi().join(', '),ac=new AbortController(),to=setTimeout(()=>ac.abort(),15000);
-  const r=await fetch('api/stt',{method:'POST',signal:ac.signal,headers:{'Content-Type':'audio/wav','X-Hint':encodeURIComponent('Echo Path, navigazione. Luoghi: '+hint).slice(0,1500)},body:hfWav(chunks,HF.sr)});
+  const r=await fetch('api/stt',{method:'POST',signal:ac.signal,headers:{'Content-Type':'audio/wav','X-Hint':encodeURIComponent('Orienta, navigazione. Luoghi: '+hint).slice(0,1500)},body:hfWav(chunks,HF.sr)});
   clearTimeout(to);const t=((await r.json()).text||'').trim();dbg('trascritto: '+JSON.stringify(t));
   if(t.replace(/[\s.,!?…]/g,'').length<2){hfShow('In ascolto…');return;}
   hfShow('«'+t+'»');HF.busy=false;if(HF.sink)HF.sink(t);else await handleUtterance(t);}

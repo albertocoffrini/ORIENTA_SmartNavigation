@@ -49,7 +49,7 @@ async function startRun(){
  sens.yaw=0;
  if(useCompass()&&!sens.nComp){msg('La bussola non risponde su questo telefono/browser: scegli Giroscopio.');return;}
  run={c0:sens.cYaw,G,P:Core.init(G,s,e0.to),idx:0,h0:e0.hd,corr:0,dest:d,ann:new Set(),lastAsk:-99,asked:new Map(),q:null,arrived:false,est:null,t0:performance.now(),
-  log:{app:'Echo Path',version:1,date:new Date().toLocaleString('it-IT'),graph:graph.name,settings:{...settings},start:s,facing:e0.to,dest:d,steps:[],questions:[],gt:[],events:[],raw:[],rawFormat:'[ms, accelerazione lineare m/s², yaw integrato °]'}};
+  log:{app:'Orienta',version:1,date:new Date().toLocaleString('it-IT'),graph:graph.name,settings:{...settings},start:s,facing:e0.to,dest:d,steps:[],questions:[],gt:[],events:[],raw:[],rawFormat:'[ms, accelerazione lineare m/s², yaw integrato °]'}};
  run.est=Core.estimate(G,run.P);
  document.body.classList.add('running');nfit=true;
  let t=`Partenza da ${nameOf(s)}.`;

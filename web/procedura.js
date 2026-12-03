@@ -37,8 +37,8 @@ WZ.steps=[
   $('#wvYes').onclick=()=>{$('#wVoiceT').innerHTML=wzOk('La voce funziona');wzDone();};
   $('#wvNo').onclick=()=>{$('#wVoiceT').innerHTML='Controlla: <b>interruttore del silenzioso</b> sul lato dell\'iPhone, <b>volume</b> con i tasti laterali, nessuna cuffia Bluetooth collegata. Poi riprova. Anche senza voce le indicazioni compaiono scritte.';};}},
  {id:'mic',icon:'mic',title:'Microfono',needs:true,render(el){
-  el.innerHTML=wzHead('mic','Parlare con Echo Path','Facoltativo. Mentre cammini puoi dire cosa succede e Echo Path corregge la tua posizione.')+
-   `<button class="btn pri xl" id="wMic">Prova: tocca e di' «Ehi Echo, si parte!»</button><div id="wMicT" class="wz-live"></div>
+  el.innerHTML=wzHead('mic','Parlare con Orienta','Facoltativo. Mentre cammini puoi dire cosa succede e Orienta corregge la tua posizione.')+
+   `<button class="btn pri xl" id="wMic">Prova: tocca e di' «Ehi Orienta, si parte!»</button><div id="wMicT" class="wz-live"></div>
    <form id="wMicF" class="row" style="margin-top:12px"><input id="wMicIn" class="grow" placeholder="…oppure detta qui col microfono della tastiera" autocomplete="off" style="min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);padding:0 12px;font-size:16px;-webkit-user-select:text;user-select:text"><button class="btn" type="submit">Prova</button></form>
    <label class="switch" style="margin-top:12px">Ascoltami durante la navigazione<input type="checkbox" id="wVoiceOn"></label><div id="wLlm" class="small mut" style="margin-top:8px"></div>`;
   $('#wVoiceOn').checked=settings.voice;$('#wVoiceOn').onchange=e=>{settings.voice=e.target.checked;$('#voice').checked=settings.voice;saveSet();};
@@ -51,7 +51,7 @@ WZ.steps=[
   $('#wMic').onclick=async()=>{unlockSpeech();
    if(await hfCheck()){const T=$('#wMicT');if(HF.on&&HF.sink){hfStop();HF.sink=null;HF.liveEl=null;T.textContent='Fermato.';return;}
     if(HF.on)hfStop();HF.liveEl=T;HF.sink=async t=>{T.innerHTML='';await wTry(t);if($('#wMicT').querySelector('.wz-ok')){HF.sink=null;HF.liveEl=null;hfStop();}};
-    if(await hfStart()){T.textContent='In ascolto… di\' «Ehi Echo, si parte!» (tocca di nuovo per fermare)';return;}HF.sink=null;HF.liveEl=null;}
+    if(await hfStart()){T.textContent='In ascolto… di\' «Ehi Orienta, si parte!» (tocca di nuovo per fermare)';return;}HF.sink=null;HF.liveEl=null;}
    if(!SRec){$('#wMicT').textContent='Questo browser non ha il riconoscimento vocale: usa il campo qui sotto con il microfono della tastiera.';return;}
    try{speechSynthesis.cancel();ttsAudio.pause();}catch(e){}
    const r=new SRec();r.lang='it-IT';r.maxAlternatives=1;r.interimResults=true;r.continuous=false;let got=false,last='';
