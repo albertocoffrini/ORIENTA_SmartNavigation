@@ -2,8 +2,8 @@
 """Echo Path: serve la pagina al telefono e fa da ingresso al "cervello" sul Mac (cartella echopath/).
 
 Uso:
-    python3 server.py                       # porta 8000, modello qwen3.5:2b
-    python3 server.py --port 8000 --model qwen2.5:3b
+    python3 server.py                       # porta 8000, modello qwen3:8b
+    python3 server.py --port 8000 --model qwen3.5:2b    # più leggero, meno preciso
 
 Indirizzi:
     /, /web/…, /dati/…   la pagina, il suo codice e gli ambienti

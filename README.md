@@ -10,7 +10,7 @@ posizione sul grafo dei percorsi; tu puoi parlargli ("portami in cucina", "sono 
 ./avvia-telefono.sh          # Tailscale (https privato) + server; apri sul telefono l'indirizzo stampato
 ```
 
-Serve: Tailscale sul Mac e sul telefono, Ollama con `qwen3.5:2b`, l'ambiente `.venv-tts` con Piper e
+Serve: Tailscale sul Mac e sul telefono, Ollama con `qwen3:8b` (`ollama pull qwen3:8b`), l'ambiente `.venv-tts` con Piper e
 faster-whisper (voce e ascolto).
 
 ## Come è fatto
@@ -28,6 +28,7 @@ faster-whisper (voce e ascolto).
 | `echopath/agente.py` | **l'assistente**: Ollama + strumenti (`best_path`, `sono_qui`, …) → azioni | Mac |
 | `echopath/luoghi.py` | nomi dei luoghi, regole fisse per le frasi tipiche | Mac |
 | `echopath/grafo.py` | grafo, percorso più breve, nomi dei punti | Mac |
+| `echopath/relativa.py` | «ho l'ufficio alle spalle», «appena passato a sinistra» → tratti di grafo con il verso | Mac |
 | `echopath/voce.py` | Whisper (ascolto) e Piper (voce) | Mac |
 | `server.py` | serve la pagina e gli indirizzi `/api/…` | Mac |
 | `dati/` | ambienti: casa (`casa.js`) e CNR (`cnr-b1.js`), più i JSON e la planimetria | — |

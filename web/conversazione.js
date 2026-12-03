@@ -164,6 +164,29 @@ function relocate(node, face) {
   return true;
 }
 
+/* "ho l'ufficio alle spalle": le ipotesi vanno sui tratti indicati (cammino da a verso b, tra d0 e d1 metri da a);
+   se tutti vanno nello stesso verso, riallineo anche la direzione del telefono */
+function relocateOn(tratti, direzione) {
+  if (!run || !tratti || !tratti.length) return null;
+  const G = run.G, ok = tratti.filter(t => Core.E(G, t.a, t.b));
+  if (!ok.length) return null;
+  const tot = ok.reduce((s, t) => s + Math.max(0.05, t.w), 0), N = run.P.length || 300, P = [];
+  for (let i = 0; i < N; i++) {
+    let r = Math.random() * tot, t = ok[0];
+    for (const x of ok) { r -= Math.max(0.05, x.w); if (r <= 0) { t = x; break; } }
+    P.push({ a: t.a, b: t.b, d: t.d0 + Math.random() * (t.d1 - t.d0), w: 1 / N, k: 1 + 0.1 * Core.randn(), ho: 6 * Core.randn(), wait: false, lt: -99 });
+  }
+  if (direzione != null) run.corr += Core.norm(direzione - heading());
+  run.P = P;
+  run.est = Core.estimate(G, run.P);
+  run.ann = new Set();
+  run.arrived = false;
+  run.lastAsk = run.idx;
+  logEv('riposiziona', `${ok.length} tratti` + (direzione != null ? `, direzione ${Math.round(direzione)}°` : ''));
+  guide(run.est); drawNav(); status();
+  return true;
+}
+
 function roomAt(x, y) {
   const r = graph.plan.rooms.find(r => r.name && inPoly(x * mU(), y * mU(), r.poly));
   return r ? r.name : null;
@@ -279,6 +302,8 @@ async function eseguiAzioni(azioni) {
       guide(run.est); drawNav();
     } else if (a.tipo === 'riposiziona') {
       relocate(a.nodo, a.verso);
+    } else if (a.tipo === 'riposiziona_ipotesi' && run) {
+      relocateOn(a.ipotesi, a.direzione);
     } else if (a.tipo === 'imposta_partenza' && !run) {
       fillSelects();
       $('#sStart').value = a.nodo;

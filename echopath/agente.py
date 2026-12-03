@@ -12,6 +12,7 @@ Azioni possibili:
     imposta_percorso   {partenza?, destinazione, verso?, avvia}   prima della partenza
     cambia_destinazione {nodo}                                     durante la navigazione
     riposiziona        {nodo, verso?}                              "sono qui": posizione esatta
+    riposiziona_ipotesi {ipotesi: [{a, b, d0, d1, w}], direzione?}  "ho l'ufficio alle spalle": tratti di grafo
     imposta_partenza   {nodo, verso?}                              "sono qui" prima di partire
     osservazioni       {eventi: [{tipo, luoghi, lato, neg}], affidabilita}   indizi morbidi
     ferma              {}
@@ -20,50 +21,35 @@ import json
 import re
 import urllib.request
 
+from . import relativa
 from .luoghi import FACE_RE, describe, expand, nrm, parse_route, parse_rules, side_of, toks
 
 OLLAMA = 'http://127.0.0.1:11434'
-MODEL = 'qwen3.5:2b'
-MAX_GIRI = 4            # chiamate al modello per frase (strumenti + risposta)
+MODEL = 'qwen3:8b'        # scelto confrontando 2B, 8B e 9.7B: italiano buono e ~1.7 s per frase su M1 Pro
 STORIA = 10             # messaggi ricordati per sessione
 
+def _f(nome, descr, props=None, req=()):
+    return {'type': 'function', 'function': {'name': nome, 'description': descr,
+            'parameters': {'type': 'object', 'required': list(req), 'properties': props or {}}}}
+
+
+_S = {'type': 'string'}
+# descrizioni brevi: il modello le rilegge a ogni frase, ogni parola costa tempo
 TOOLS = [
-    {'type': 'function', 'function': {
-        'name': 'best_path',
-        'description': "Calcola il percorso migliore e AVVIA la navigazione verso un luogo. Chiamala SOLO quando l'utente "
-                       "chiede esplicitamente di andare, essere portato o guidato da qualche parte (es. «portami in cucina», "
-                       "«voglio andare in bagno», «andiamo all'ufficio»). NON chiamarla per domande generiche o se chiede solo "
-                       "informazioni su un luogo.",
-        'parameters': {'type': 'object', 'required': ['destinazione'], 'properties': {
-            'destinazione': {'type': 'string', 'description': "Luogo di arrivo, copiato dall'elenco dei luoghi"},
-            'partenza': {'type': 'string', 'description': "Luogo di partenza se l'utente lo dice, altrimenti stringa vuota"},
-            'girato_verso': {'type': 'string', 'description': "Luogo verso cui l'utente è girato alla partenza, se lo dice, altrimenti stringa vuota"}}}}},
-    {'type': 'function', 'function': {
-        'name': 'sono_qui',
-        'description': "L'utente dice DOVE SI TROVA ADESSO nominando un luogo: lo mette esattamente lì. Es. «sono in cucina», "
-                       "«sono qui alla porta del bagno», «sto attraversando la porta dell'ufficio», «sono all'ingresso girato "
-                       "verso il soggiorno», «mi trovo davanti alla scala». Se dice anche verso cosa è girato, riempi girato_verso.",
-        'parameters': {'type': 'object', 'required': ['luogo'], 'properties': {
-            'luogo': {'type': 'string', 'description': "Dove si trova, copiato dall'elenco dei luoghi (se parla di una porta, la porta)"},
-            'girato_verso': {'type': 'string', 'description': 'Luogo verso cui è girato, se lo dice, altrimenti stringa vuota'}}}}},
-    {'type': 'function', 'function': {
-        'name': 'aggiorna_posizione',
-        'description': "Durante la navigazione, per indizi SENZA un luogo preciso: «passo una porta a destra», «esco da una "
-                       "stanza», «non sono in cucina». Se l'utente nomina dove si trova usa invece sono_qui.",
-        'parameters': {'type': 'object', 'required': ['eventi'], 'properties': {'eventi': {'type': 'array', 'items': {
-            'type': 'object', 'required': ['tipo'], 'properties': {
-                'tipo': {'type': 'string', 'enum': ['sono_in', 'vicino_a', 'esco_da', 'entro_in', 'porta']},
-                'luogo': {'type': 'string'}, 'lato': {'type': 'string', 'enum': ['destra', 'sinistra', '']},
-                'negato': {'type': 'boolean'}}}}}}}},
-    {'type': 'function', 'function': {
-        'name': 'stato',
-        'description': "Dice dove si trova ora l'utente secondo i sensori, quanto è sicura la stima, la destinazione, i metri "
-                       "che mancano e la prossima svolta. Usala per domande come «dove sono?», «quanto manca?», «cosa devo fare adesso?».",
-        'parameters': {'type': 'object', 'properties': {}}}},
-    {'type': 'function', 'function': {
-        'name': 'ferma_navigazione',
-        'description': "Ferma la navigazione in corso. Solo se l'utente chiede di fermarsi, smettere o annullare.",
-        'parameters': {'type': 'object', 'properties': {}}}},
+    _f('best_path', "Porta la persona in un luogo (avvia o cambia la meta). Solo se chiede di andare/essere portata da qualche parte.",
+       {'destinazione': _S, 'partenza': _S, 'girato_verso': _S}, ['destinazione']),
+    _f('sono_qui', "La persona dice in quale luogo si trova ora (anche una porta). Es: «sono in cucina», «sono alla porta del bagno».",
+       {'luogo': _S, 'girato_verso': _S}, ['luogo']),
+    _f('posizione_relativa', "Dove si trova rispetto a un luogo: «ho l'ufficio alle spalle», «ho appena passato il bagno a sinistra», "
+       "«ho la cucina davanti», «la camera è alla mia destra».",
+       {'riferimento': _S, 'relazione': {'type': 'string', 'enum': list(relativa.RELAZIONI)},
+        'lato': {'type': 'string', 'enum': ['sinistra', 'destra', '']}, 'zona': _S}, ['riferimento', 'relazione']),
+    _f('aggiorna_posizione', "Indizi senza un luogo preciso: «passo una porta a destra», «esco da una stanza».",
+       {'eventi': {'type': 'array', 'items': {'type': 'object', 'required': ['tipo'], 'properties': {
+           'tipo': {'type': 'string', 'enum': ['sono_in', 'vicino_a', 'esco_da', 'entro_in', 'porta']},
+           'luogo': _S, 'lato': {'type': 'string', 'enum': ['destra', 'sinistra', '']}, 'negato': {'type': 'boolean'}}}}},
+       ['eventi']),
+    _f('ferma_navigazione', 'Ferma la navigazione.'),
 ]
 
 _storie = {}            # sessione → messaggi recenti
@@ -143,10 +129,31 @@ class Turno:
             out['girato_verso'] = m.toward_name(N, e['to'])
         return out
 
+    def posizione_relativa(self, riferimento='', relazione='', lato='', zona='', **_):
+        m, st = self.m, self.st
+        T = expand(toks(self.said))
+        if not any(w in T for w in toks(riferimento)):            # il luogo deve essere stato detto davvero
+            return {'ok': False, 'errore': f"«{riferimento}» non è nella frase: chiedi all'utente di ripetere"}
+        lato = side_of(self.said)                                   # vale il lato detto, non quello del modello
+        zona = zona if zona and any(w in T for w in toks(zona)) else ''
+        ref, segs = relativa.ipotesi(m, riferimento, relazione, lato, zona)
+        if not segs:
+            return {'ok': False, 'errore': f'non trovo dove potresti essere rispetto a «{riferimento}»'}
+        zona_nome = relativa.nome_zona(m, zona) if zona else ''
+        if not st.get('navigazione'):
+            best = max(segs, key=lambda s: s['w'])
+            self.azioni.append({'tipo': 'imposta_partenza', 'nodo': best['a'], 'verso': best['b']})
+            return {'ok': True, 'navigazione': False, 'partenza_impostata': m.name_of(best['a'])}
+        self.azioni.append({'tipo': 'riposiziona_ipotesi', 'direzione': relativa.direzione_comune(segs),
+                            'ipotesi': [{k: s[k] for k in ('a', 'b', 'd0', 'd1', 'w')} for s in segs]})
+        st.update(stanza=zona_nome or st.get('stanza'), sicurezza=0.5)
+        return {'ok': True, 'capito': relativa.frase(ref, relazione, lato, zona_nome)}
+
     def aggiorna_posizione(self, eventi=(), **_):
         if not self.st.get('navigazione'):
             return {'ok': False, 'errore': 'la navigazione non è in corso'}
-        evs = self._eventi_validi(eventi)
+        # se il modello ha scritto eventi non validi (es. tipo "passo"), uso le regole sulla frase detta
+        evs = self._eventi_validi(eventi) or parse_rules(self.said, self.m.luoghi)
         if not evs:
             return {'ok': False, 'errore': 'non ho ricavato niente di utile sulla posizione'}
         self.azioni.append(self._azione_osservazioni(evs, 0.78))
@@ -205,22 +212,31 @@ class Turno:
              'neg': bool(e.get('neg')), 'descrizione': describe(e)} for e in evs]}
 
     def sistema(self):
+        """Istruzioni fisse (uguali a ogni frase: Ollama può riusare il calcolo già fatto)."""
+        m = self.m
+        stanze = [p.name for p in m.luoghi.list if not (p.kind == 'node' and p.obj.get('type') == 'porta')]
+        return f"""Sei Echo Path, assistente vocale che guida a piedi una persona in un edificio ({m.title}). Parli italiano.
+Le risposte sono lette ad alta voce mentre cammina: massimo due frasi brevi (meno di 25 parole), niente markdown.
+Parla alla persona: «sei in …», «gira a …», mai «sono in …». Usa forme neutre, senza maschile o femminile («ci sei quasi», non «sei arrivato/a»).
+Se chiede quali luoghi ci sono, nominane quattro o cinque dall'elenco Luoghi.
+Usa solo i dati in [Stato …] per posizione, distanze e svolte; se un dato manca dì che non lo sai. Non inventare mai luoghi, distanze o lati.
+Puoi chiacchierare. Usa uno strumento solo se la frase lo richiede.
+Luoghi: {', '.join(dict.fromkeys(stanze))}"""
+
+    def stato_testo(self):
+        """Lo stato del momento, messo davanti alla frase dell'utente."""
         m, st = self.m, self.st
-        if st.get('navigazione'):
-            s = ('Navigazione in corso' + (f" verso {m.name_of(st['destinazione'])}" if st.get('destinazione') else '') +
-                 f". Posizione stimata: {st.get('stanza') or 'non sicura'} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%).")
-        else:
-            s = 'Navigazione NON in corso.' + (f" Partenza impostata: {m.name_of(st['partenza'])}." if st.get('partenza') else '')
-        return f"""Sei Echo Path, un assistente vocale di navigazione a piedi in un edificio ({m.title}). Parli italiano, in modo naturale e cordiale.
-Le tue risposte vengono lette ad alta voce: massimo due frasi brevi, niente elenchi, niente emoji, niente markdown.
-Puoi chiacchierare e rispondere a qualsiasi domanda. Usa gli strumenti solo quando servono:
-- best_path solo se l'utente vuole davvero essere portato in un luogo;
-- sono_qui ogni volta che l'utente dice dove si trova nominando un luogo (anche una porta): lo riposiziona lì;
-- aggiorna_posizione per indizi senza un luogo preciso (una porta a destra, esco da una stanza);
-- stato per domande sulla posizione o su quanto manca;
-- ferma_navigazione se chiede di fermarsi.
-Luoghi dell'edificio (usa solo questi nomi, non inventarne): {json.dumps(m.luoghi.names(), ensure_ascii=False)}
-Stato attuale: {s}"""
+        if not st.get('navigazione'):
+            return '[Stato: navigazione non in corso' + (f"; partenza impostata: {m.name_of(st['partenza'])}" if st.get('partenza') else '') + ']'
+        parti = ['navigazione in corso']
+        if st.get('destinazione'):
+            parti.append(f"meta: {m.name_of(st['destinazione'])}")
+        parti.append(f"posizione stimata: {st.get('stanza') or 'non sicura'} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%)")
+        if st.get('metri_rimanenti') is not None:
+            parti.append(f"mancano circa {st['metri_rimanenti']} metri")
+        if st.get('prossima_svolta'):
+            parti.append(f"prossima svolta: {st['prossima_svolta']}")
+        return '[Stato: ' + '; '.join(parti) + ']'
 
 
 def _args(a):
@@ -232,27 +248,54 @@ def _args(a):
     return a if isinstance(a, dict) else {}
 
 
+def conferma(nome, res, args):
+    """Frase di conferma dopo uno strumento, scritta qui (corretta e breve) invece di richiamare il modello."""
+    if not res.get('ok'):
+        e = res.get('errore', '')
+        if 'partenza' in e:
+            return 'Da dove parti?'
+        if 'non trovato' in e or 'non è nella frase' in e:
+            return 'Non ho capito il luogo, puoi ripeterlo?'
+        if 'non è in corso' in e or 'nessuna navigazione' in e:
+            return 'Non stiamo navigando: dimmi dove vuoi andare.'
+        return 'Non ho capito dove sei, puoi ripetere?'
+    if nome == 'best_path':
+        if res.get('messaggio'):
+            return res['messaggio']
+        return f"{res['percorso']}." + ('' if res.get('avviata') else ' Tocca Avvia per partire.')
+    if nome == 'sono_qui':
+        if res.get('partenza_impostata'):
+            return f"Ok, parti da {res['partenza_impostata']}."
+        prep = 'alla' if res['posizione'].lower().startswith('porta') else 'in'
+        return f"Ok, ti metto {prep} {res['posizione']}" + (f", girato verso {res['girato_verso']}" if res.get('girato_verso') else '') + '.'
+    if nome == 'posizione_relativa':
+        return res.get('capito') or f"Ok, parti da {res.get('partenza_impostata')}."
+    if nome == 'aggiorna_posizione':
+        return 'Ok: ' + ', '.join(res.get('capito', [])) + '.'
+    if nome == 'ferma_navigazione':
+        return 'Ok, mi fermo.'
+    return 'Fatto.'
+
+
 def rispondi_con_modello(mondo, stato, testo, sessione='', log=print):
     turno = Turno(mondo, stato, testo)
     storia = _storie.setdefault(sessione, [])
     storia.append({'role': 'user', 'content': testo})
-    msgs = [{'role': 'system', 'content': turno.sistema()}, *storia[-STORIA:]]
-    risposta = ''
-    for _ in range(MAX_GIRI):
-        out = ollama('/api/chat', {'model': MODEL, 'messages': msgs, 'tools': TOOLS, 'stream': False, 'think': False,
-                                   'keep_alive': '30m', 'options': {'temperature': 0, 'num_predict': 300}}, timeout=45)
-        msg = out.get('message', {})
-        calls = msg.get('tool_calls') or []
-        if not calls:
-            risposta = (msg.get('content') or '').strip()
-            break
-        msgs.append({'role': 'assistant', 'content': msg.get('content') or '', 'tool_calls': calls})
-        for c in calls:
-            f = c.get('function', {})
-            res = turno.esegui(f.get('name'), _args(f.get('arguments')))
-            log(f"strumento {f.get('name')} {json.dumps(_args(f.get('arguments')), ensure_ascii=False)} -> {json.dumps(res, ensure_ascii=False)}")
-            msgs.append({'role': 'tool', 'tool_name': f.get('name', ''), 'content': json.dumps(res, ensure_ascii=False)})
-    risposta = risposta or 'Fatto.'
+    # la storia contiene le frasi così come dette; lo stato va solo sull'ultima (il resto resta identico)
+    msgs = [{'role': 'system', 'content': turno.sistema()}, *storia[-STORIA:-1],
+            {'role': 'user', 'content': f'{turno.stato_testo()}\n{testo}'}]
+    out = ollama('/api/chat', {'model': MODEL, 'messages': msgs, 'tools': TOOLS, 'stream': False, 'think': False,
+                               'keep_alive': '30m', 'options': {'temperature': 0, 'num_predict': 120}}, timeout=45)
+    msg = out.get('message', {})
+    frasi = []
+    for c in msg.get('tool_calls') or []:
+        f = c.get('function', {})
+        args = _args(f.get('arguments'))
+        res = turno.esegui(f.get('name'), args)
+        log(f"strumento {f.get('name')} {json.dumps(args, ensure_ascii=False)} -> {json.dumps(res, ensure_ascii=False)}")
+        frasi.append(conferma(f.get('name'), res, args))
+    risposta = ' '.join(frasi) if frasi else (msg.get('content') or '').strip() or 'Scusa, non ho capito.'
+    risposta = risposta[:1].upper() + risposta[1:]
     storia.append({'role': 'assistant', 'content': risposta})
     del storia[:-STORIA]
     return {'risposta': risposta, 'parla': turno.parla, 'azioni': turno.azioni, 'fonte': 'modello'}
@@ -310,11 +353,33 @@ def posizione_certa(mondo, stato, testo):
 STOP_RE = re.compile(r'^\s*(?:(?:ok|va bene|dai|allora)\s+)?(?:ferma(?:ti)?|fermiamoci|stop|basta|annulla|interrompi|smetti)\b')
 
 
+def relativa_certa(mondo, stato, testo):
+    """«ho lasciato l'ufficio alle spalle», «la camera l'ho appena passata a sinistra»: riconosciute dalle regole."""
+    r = relativa.parse_relativa(testo, mondo.luoghi)
+    if not r:
+        return None
+    t = Turno(mondo, stato, testo)
+    res = t.posizione_relativa(r['rif'], r['relazione'], r['lato'], r['zona'])
+    if not res.get('ok'):
+        return None
+    msg = res.get('capito') or f"Ok, parti da {res.get('partenza_impostata')}."
+    return {'risposta': msg, 'parla': True, 'azioni': t.azioni, 'fonte': 'regole'}
+
+
 def comando_certo(mondo, stato, testo):
-    """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi e "sono qui"."""
+    """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi, posizione relativa, "sono qui"."""
     if (stato or {}).get('navigazione') and STOP_RE.search(nrm(testo)):
         return {'risposta': 'Ok, mi fermo.', 'parla': True, 'azioni': [{'tipo': 'ferma'}], 'fonte': 'regole'}
-    return posizione_certa(mondo, stato, testo)
+    return relativa_certa(mondo, stato, testo) or posizione_certa(mondo, stato, testo) or indizi_certi(mondo, stato, testo)
+
+
+def indizi_certi(mondo, stato, testo):
+    """Durante la navigazione, le frasi tipiche ("passo una porta a destra", "esco dalla lavanderia") le capiscono
+    meglio le regole del modello piccolo: le eseguo subito."""
+    if not (stato or {}).get('navigazione') or not parse_rules(testo, mondo.luoghi):
+        return None
+    out = rispondi_con_regole(mondo, stato, testo)
+    return out if out['azioni'] else None
 
 
 def rispondi(mondo, stato, testo, sessione='', log=print):

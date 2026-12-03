@@ -135,6 +135,37 @@ class Strumenti(unittest.TestCase):
         self.assertEqual(t.azioni, [{'tipo': 'ferma'}])
 
 
+class Relativa(unittest.TestCase):
+    """«ho l'ufficio alle spalle», «la camera l'ho appena passata a sinistra»: tratti e verso giusti."""
+
+    def tratti(self, frase):
+        out = agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)
+        self.assertEqual(out['fonte'], 'regole', frase)
+        self.assertEqual(out['azioni'][0]['tipo'], 'riposiziona_ipotesi', frase)
+        return {(h['a'], h['b']) for h in out['azioni'][0]['ipotesi']}
+
+    def test_ufficio_alle_spalle_in_corridoio(self):
+        T = self.tratti("sono in mezzo al corridoio e ho lasciato l'ufficio alle spalle")
+        self.assertIn(('pS1', 'corrO'), T)                   # si esce dalla porta dell'ufficio verso il corridoio
+        self.assertIn(('corrO', 'corr'), T)                  # e si prosegue lungo il corridoio
+        self.assertNotIn(('corrO', 'S3'), T)                 # non dentro il bagno: non è corridoio
+        self.assertFalse(any(b == 'S1' for _, b in T))       # mai verso l'ufficio
+
+    def test_camera_appena_passata_a_sinistra(self):
+        T = self.tratti("la camera da letto l'ho appena passata alla mia sinistra")
+        self.assertIn(('pLog', 'corrE'), T)
+        self.assertFalse(any(b == 'log' for _, b in T))
+
+    def test_davanti(self):
+        T = self.tratti('ho il bagno ospiti davanti')
+        self.assertTrue(all(b != 'bagno' for _, b in T))
+        self.assertIn(('soggiorno', 'pB'), T)                # ci si va incontro
+
+    def test_non_confonde_sono_in(self):
+        out = agente.rispondi(CASA, IN_NAV, 'sono in cucina', log=lambda *_: None)
+        self.assertEqual(out['azioni'][0]['tipo'], 'riposiziona')
+
+
 @unittest.skipUnless(os.environ.get('ECHOPATH_TEST_MODELLO'), 'serve Ollama: ECHOPATH_TEST_MODELLO=1')
 class Modello(unittest.TestCase):
     """Il modello sceglie lo strumento giusto (richiede Ollama acceso)."""
