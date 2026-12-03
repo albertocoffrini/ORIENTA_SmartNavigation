@@ -135,6 +135,23 @@ class Strumenti(unittest.TestCase):
         self.assertEqual(t.azioni, [{'tipo': 'ferma'}])
 
 
+class FrasiVere(unittest.TestCase):
+    """Frasi trascritte davvero da Whisper sul telefono (debug-voce/registro.txt)."""
+
+    def test_al_centro_del_corridoio(self):
+        out = agente.rispondi(CASA, IN_NAV, 'e al centro del corridoio adesso.', log=lambda *_: None)
+        self.assertEqual((out['fonte'], out['azioni'][0]['tipo'], out['azioni'][0]['nodo']), ('regole', 'riposiziona', 'corr'))
+
+    def test_da_fermo_sono_in_portami(self):
+        out = agente.rispondi(CASA, FERMO, 'sono in ufficio, porta mi camera da letto', log=lambda *_: None)
+        a = out['azioni'][0]
+        self.assertEqual((a['tipo'], a['partenza'], a['destinazione'], a['avvia']), ('imposta_percorso', 'S1', 'log', True))
+
+    def test_da_fermo_sono_in(self):
+        out = agente.rispondi(CASA, FERMO, 'sono in mezzo al corridoio.', log=lambda *_: None)
+        self.assertEqual(out['azioni'], [{'tipo': 'imposta_partenza', 'nodo': 'corr', 'verso': None}])
+
+
 class Relativa(unittest.TestCase):
     """«ho l'ufficio alle spalle», «la camera l'ho appena passata a sinistra»: tratti e verso giusti."""
 

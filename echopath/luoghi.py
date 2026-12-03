@@ -157,7 +157,7 @@ def parse_rules(text, L):
             continue
         if m := re.search(r'\b(davanti|vicino|accanto|fianco)\b(.*)', c):
             ev.append({'tipo': 'vicino_a', 'luogo': m[2], 'neg': neg}); continue
-        if m := re.search(r'\b(sono|mi trovo|siamo|arrivat[oa]|qui|qua)\b(.*)', c):
+        if m := re.search(r'\b(sono|mi trovo|siamo|arrivat[oa]|qui|qua|in mezzo|al centro|adesso|ora|ci sono)\b(.*)', c):
             dove = FACE_RE.split(m[2])[0]          # "sono in cucina girato verso il soggiorno": il luogo è la cucina
             if L.resolve(dove):
                 ev.append({'tipo': 'sono_in', 'luogo': dove, 'neg': neg})

@@ -62,7 +62,7 @@ async function hfSend(chunks){HF.busy=true;HF.busyT=performance.now();hfShow('Tr
   if(t.replace(/[\s.,!?…]/g,'').length<2){hfShow('In ascolto…');return;}
   hfShow('«'+t+'»');HF.busy=false;if(HF.sink)HF.sink(t);else await handleUtterance(t);}
  catch(e){dbg('errore stt '+e);hfShow('Non riesco a trascrivere: riprovo.');}
- finally{HF.busy=false;if(HF.on&&!$('#vLive').textContent)hfShow('In ascolto…');}}
+ finally{HF.busy=false;if(HF.on&&!HF.sink&&!$('#vLive').textContent)hfShow('In ascolto…');}}   // nella procedura guidata il risultato resta visibile
 /* tasto rapido voce: tocca per attivare/disattivare l'ascolto continuo (se Whisper non c'è, ascolta una frase) */
 $('#vFab').onclick=async()=>{unlockSpeech();if(HF.on){hfStop();return;}if(conv.on)convStop();
  if(await hfStart())return;listenOnce(handleUtterance,$('#vLive'));};

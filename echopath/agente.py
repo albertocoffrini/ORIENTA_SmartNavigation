@@ -366,11 +366,46 @@ def relativa_certa(mondo, stato, testo):
     return {'risposta': msg, 'parla': True, 'azioni': t.azioni, 'fonte': 'regole'}
 
 
+INTENTO = re.compile(r'\b(portami|porta mi|accompagnami|guidami|vorrei andare|voglio andare|devo andare|andiamo|vado|vorrei arrivare)\b')
+
+
+def da_fermo_certo(mondo, stato, testo):
+    """Prima di partire: «sono in X» imposta la partenza; «(sono in X,) portami in Y» imposta e avvia il percorso."""
+    st, L, m = stato or {}, mondo.luoghi, mondo
+    if st.get('navigazione'):
+        return None
+    t = nrm(testo).replace('porta mi', 'portami')
+    if INTENTO.search(t):
+        R = parse_route(t, L)
+        D = L.node(R['dest'], R['dest'])
+        if not D:
+            return None                     # destinazione non chiara: decide il modello
+        S = L.node(R['start'], R['start']) or st.get('partenza')
+        F = L.node(R['face'], R['face']) if R['face'] else None
+        if not S:
+            return None
+        avvia = bool(st.get('sensori_pronti'))
+        r = m.route(S, D)
+        msg = f'Da {m.name_of(S)} a {m.name_of(D)}' + (f", circa {round(r['len'])} metri." if r else '.')
+        return {'risposta': msg + ('' if avvia else ' Tocca Avvia per partire.'), 'parla': not avvia, 'fonte': 'regole',
+                'azioni': [{'tipo': 'imposta_percorso', 'partenza': S, 'destinazione': D, 'verso': F, 'avvia': avvia}]}
+    hard = next((e for e in parse_rules(testo, L) if e['tipo'] in ('sono_in', 'vicino_a') and not e['neg'] and e['places']), None)
+    if hard:
+        N = L.node_of(hard['places'], testo)
+        parti = FACE_RE.split(nrm(testo), maxsplit=1)
+        F = L.node(parti[1], parti[1]) if len(parti) > 1 else None
+        if N:
+            return {'risposta': f'Ok, parti da {m.name_of(N)}.', 'parla': True, 'fonte': 'regole',
+                    'azioni': [{'tipo': 'imposta_partenza', 'nodo': N, 'verso': F}]}
+    return None
+
+
 def comando_certo(mondo, stato, testo):
     """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi, posizione relativa, "sono qui"."""
     if (stato or {}).get('navigazione') and STOP_RE.search(nrm(testo)):
         return {'risposta': 'Ok, mi fermo.', 'parla': True, 'azioni': [{'tipo': 'ferma'}], 'fonte': 'regole'}
-    return relativa_certa(mondo, stato, testo) or posizione_certa(mondo, stato, testo) or indizi_certi(mondo, stato, testo)
+    return (relativa_certa(mondo, stato, testo) or posizione_certa(mondo, stato, testo) or indizi_certi(mondo, stato, testo)
+            or da_fermo_certo(mondo, stato, testo))
 
 
 def indizi_certi(mondo, stato, testo):

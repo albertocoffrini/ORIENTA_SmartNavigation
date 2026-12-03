@@ -1,21 +1,59 @@
 /* Calibrazioni: 4 passi, passo da A a B, svolte; stato della sezione Prepara. */
 /* ---------- calibrazione con 4 passi ---------- */
+/* Rifà il contapassi sul segnale registrato (stessa logica di onMotion) con una soglia e un intervallo minimo dati */
+function countSteps(S, thr, refr) {
+  let above = false, last = -1e9;
+  const T = [];
+  for (const [t, a] of S) {
+    if (!above && a > thr && t - last > refr) { above = true; last = t; T.push(t); }
+    else if (above && a < thr * 0.6) above = false;
+  }
+  return T;
+}
+/* La verità è N passi: cerco soglia e intervallo minimo con cui il contapassi ne conta esattamente N.
+   Tra le soglie che funzionano scelgo quella al centro dell'intervallo più ampio (la più robusta). */
+function tuneDetector(S, N) {
+  const out = { N, before: countSteps(S, settings.thr, settings.refr || 330).length };
+  for (const refr of [330, 400, 450, 500, 550]) {
+    let best = null, run0 = null;
+    for (let thr = 0.3; thr <= 4.0001; thr += 0.05) {
+      const ok = countSteps(S, thr, refr).length === N;
+      if (ok && run0 === null) run0 = thr;
+      if ((!ok || thr > 3.99) && run0 !== null) {
+        const hi = ok ? thr : thr - 0.05;
+        if (!best || hi - run0 > best.hi - best.lo) best = { lo: run0, hi };
+        run0 = null;
+      }
+    }
+    if (best) {
+      const thr = +((best.lo + best.hi) / 2).toFixed(2), T = countSteps(S, thr, refr);
+      return { ...out, ok: true, thr, refr, lo: +best.lo.toFixed(2), hi: +best.hi.toFixed(2), freq: T.length > 1 ? ((T.length - 1) * 1000) / (T[T.length - 1] - T[0]) : 1.7 };
+    }
+  }
+  // nessuna combinazione dà esattamente N: prendo la soglia che ci va più vicino
+  let near = { d: 1e9 };
+  for (let thr = 0.3; thr <= 4.0001; thr += 0.05) { const n = countSteps(S, thr, 330).length; if (Math.abs(n - N) < near.d) near = { d: Math.abs(n - N), thr: +thr.toFixed(2), n }; }
+  return { ...out, ok: false, thr: near.thr, refr: 330, got: near.n };
+}
 function step4Cal(live){return new Promise(async res=>{unlockSpeech();const show=t=>{if(live)live.innerHTML=t;};
  if(settings.sim)return res({ok:false,text:'Togli la Simulazione per calibrare il passo.'});
  if(run)return res({ok:false,text:'Ferma prima la navigazione.'});
  if(!(await ensureSensors()))return res({ok:false,text:'Sensori non disponibili.'});
  const me={on:false,S:[],live:0,dist:0};cal=me;
- const finish=()=>{me.on=false;if(cal===me)cal=null;const r=analyse(me.S);
-  if(!r||r.steps<3)return res({ok:false,text:`Ho sentito ${r?r.steps:0} passi su 4. Tieni il telefono in mano mentre cammini e riprova.`});
-  if(r.steps>6)return res({ok:false,text:`Ho sentito ${r.steps} scosse invece di 4: stai fermo prima del via e fermati dopo il quarto passo.`});
-  const h=(settings.height||170)/100,f=Math.min(2.6,Math.max(1.2,r.freq||1.7));
+ const finish=()=>{me.on=false;if(cal===me)cal=null;
+  // i passi veri sono 4 (li hai fatti tu): adatto il contapassi perché ne conti 4, qualunque cosa avesse visto
+  const r=me.S.length>30?tuneDetector(me.S,4):null;
+  if(!r||(!r.ok&&r.got<2))return res({ok:false,text:'Non ho sentito i passi. Tieni il telefono in mano mentre cammini e riprova.'});
+  const h=(settings.height||170)/100,f=Math.min(2.6,Math.max(1.2,r.freq||1.7)),thr0=settings.thr;
   settings.hgait={a:+(0.25*h).toFixed(3),b:+(0.07*h).toFixed(3)};settings.stepLen=+(settings.hgait.a+settings.hgait.b*f).toFixed(3);
-  settings.thr=r.thr;settings.stepScale=1;settings.step4={steps:r.steps,freq:+f.toFixed(2),thr:r.thr,date:new Date().toISOString()};
+  settings.thr=r.thr;settings.refr=r.refr;settings.stepScale=1;
+  settings.step4={steps:4,rilevati:r.before,freq:+f.toFixed(2),thr:r.thr,refr:r.refr,ok:r.ok,date:new Date().toISOString()};
   fitGait();saveSet();renderCal();renderSetup();
+  const prima=r.before===4?'Il contapassi ne contava già 4.':`Il contapassi ne contava ${r.before}: ho ${r.thr>thr0?'alzato':'abbassato'} la soglia da ${thr0} a ${r.thr}`+(r.refr>330?` e allungato la pausa minima tra due passi a ${r.refr} ms`:'')+(r.ok?', ora ne conta 4.':`, ora ne conta ${r.got} (meglio di così non riesco: riprova camminando con passo regolare).`);
   say(`Fatto. Passo di circa ${Math.round(settings.stepLen*100)} centimetri.`);
-  res({ok:true,text:`${r.steps} passi, ${f.toFixed(1)} passi al secondo → passo ${(settings.stepLen*100).toFixed(0)} cm · soglia ${settings.thr}`});};
+  res({ok:true,text:`4 passi in ${(3/f).toFixed(1)} secondi → passo ${(settings.stepLen*100).toFixed(0)} cm. ${prima}`});};
  const go=()=>{if(me.started)return;me.started=true;me.on=true;me.S=[];me.live=0;me.t0=performance.now();say('Via.');
-  const iv=setInterval(()=>{const now=performance.now(),rec=me.S.filter(p=>now-p[0]<1300);show(`Passi: <b>${me.live}</b>`);
+  const iv=setInterval(()=>{const now=performance.now(),rec=me.S.filter(p=>now-p[0]<1300);show(`Cammina: 4 passi, poi fermati. <span class="small mut">(il contapassi ne vede ${me.live})</span>`);
    const still=rec.length>15&&Math.max(...rec.map(p=>p[1]))<Math.max(0.45,0.4*settings.thr);
    if((me.live>=3&&still&&now-me.t0>2500)||now-me.t0>10000){clearInterval(iv);finish();}},200);};
  show('Stai fermo…');say('Stai fermo. Al via, fai quattro passi e fermati.',()=>setTimeout(go,300));setTimeout(go,5500);});}
@@ -84,7 +122,7 @@ $('#cGo').onclick=async()=>{unlockSpeech();
  setTimeout(go,6000);   // se la voce non funziona, parte comunque
  const tick=setInterval(()=>{if(!cal||!cal.on){if(!cal||$('#cGo').textContent==='Inizia')clearInterval(tick);return;}$('#cLive').textContent=`In corso… passi: ${cal.live}`;},250);};
 $('#cReset').onclick=()=>{settings.calib=[];settings.gait=null;saveSet();renderCal();$('#cLive').textContent='';};
-const CAL_DEF={stepLen:0.65,thr:1.2,sign:1,axes:'auto',hsrc:'gyro',calib:[],gait:null,stepScale:1,step4:null,hgait:null};
+const CAL_DEF={stepLen:0.65,thr:1.2,refr:330,sign:1,axes:'auto',hsrc:'gyro',calib:[],gait:null,stepScale:1,step4:null,hgait:null};
 $('#bResetCal').onclick=()=>{if(!confirm('Azzerare tutte le calibrazioni (passo, svolte, soglia, direzione)?'))return;
  if(typeof run!=='undefined'&&run)stopRun();Object.assign(settings,JSON.parse(JSON.stringify(CAL_DEF)));saveSet();
  try{localStorage.removeItem('gn.wz');}catch(e){}msg('Calibrazioni azzerate.');setTimeout(()=>location.reload(),600);};

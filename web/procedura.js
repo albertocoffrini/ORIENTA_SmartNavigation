@@ -50,7 +50,7 @@ WZ.steps=[
   $('#wMicF').onsubmit=e=>{e.preventDefault();const v=$('#wMicIn').value.trim();if(v)wTry(v);};
   $('#wMic').onclick=async()=>{unlockSpeech();
    if(await hfCheck()){const T=$('#wMicT');if(HF.on&&HF.sink){hfStop();HF.sink=null;HF.liveEl=null;T.textContent='Fermato.';return;}
-    if(HF.on)hfStop();HF.liveEl=T;HF.sink=async t=>{T.innerHTML='';await wTry(t);if($('#wMicT').querySelector('.wz-ok')){hfStop();HF.sink=null;HF.liveEl=null;}};
+    if(HF.on)hfStop();HF.liveEl=T;HF.sink=async t=>{T.innerHTML='';await wTry(t);if($('#wMicT').querySelector('.wz-ok')){HF.sink=null;HF.liveEl=null;hfStop();}};
     if(await hfStart()){T.textContent='In ascolto… di\' «passo una porta a destra» (tocca di nuovo per fermare)';return;}HF.sink=null;HF.liveEl=null;}
    if(!SRec){$('#wMicT').textContent='Questo browser non ha il riconoscimento vocale: usa il campo qui sotto con il microfono della tastiera.';return;}
    try{speechSynthesis.cancel();ttsAudio.pause();}catch(e){}

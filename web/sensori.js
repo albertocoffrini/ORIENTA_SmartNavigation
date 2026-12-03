@@ -39,7 +39,7 @@ function onMotion(e){
  sens.aS=0.75*sens.aS+0.25*lin;sens.lin=lin;
  const thr=settings.thr;
  if(cal&&cal.on&&cal.S.length<20000)cal.S.push([t,sens.aS]);
- if(!sens.above&&sens.aS>thr&&t-sens.lastStep>330){sens.above=true;const d=t-sens.lastStep;if(d>250&&d<1500)sens.f=sens.f?0.7*sens.f+0.3*1000/d:1000/d;sens.lastStep=t;onStep();}
+ if(!sens.above&&sens.aS>thr&&t-sens.lastStep>(settings.refr||330)){sens.above=true;const d=t-sens.lastStep;if(d>250&&d<1500)sens.f=sens.f?0.7*sens.f+0.3*1000/d:1000/d;sens.lastStep=t;onStep();}
  else if(sens.above&&sens.aS<thr*0.6)sens.above=false;
  if(run&&t-sens.lastRaw>=50&&run.log.raw.length<72000){sens.lastRaw=t;run.log.raw.push([Math.round(t-run.t0),+lin.toFixed(2),+sens.yaw.toFixed(1)]);}
 }
