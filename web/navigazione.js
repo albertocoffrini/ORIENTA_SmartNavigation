@@ -60,6 +60,7 @@ runBtn();
  if(settings.voice&&!IOS&&!HF.on)convStart();else conv.state();
 }
 function stopRun(){if(!run)return;setTimeout(runBtn,0);convStop();logEv('stop','');lastLog=run.log;run=null;$('#qbox').style.display='none';document.body.classList.remove('running');nfit=true;try{wake&&wake.release();}catch(e){}say('Navigazione fermata.');drawNav();}
+$('#vStop').onclick=()=>{unlockSpeech();stopRun();};
 $('#bRun').onclick=()=>{$('#bRun').classList.remove('pulse');$('#routeLive').style.display='none';if(run){stopRun();return;}startRun();};
 function onStep(){
  sens.steps++;if(cal&&cal.on)cal.live++;if(!run){$('#vSteps').textContent=sens.steps;return;}
@@ -83,7 +84,7 @@ function maneuvers(G,est){const r=Core.route(G,est.b,run.dest);if(!r)return null
  return {list,total:est.distNext+r.len};}
 /* arrivata: la meta si chiude ma Orienta continua a seguire la persona; una nuova meta riparte da qui, senza perdere la direzione */
 function arrivo(){const d=run.dest;run.arrived=true;run.arrivedAt=d;run.dest=null;run.ann=new Set();run.log.events.push({t:nowS(),type:'arrivo',text:nameOf(d)});
- $('#sDest').value='';say(`Ci sei: ${nameOf(d)}. Dimmi se vuoi andare da un'altra parte.`);drawNav();status();}
+ $('#sDest').value='';say(`Ci sei: ${nameOf(d)}. Dimmi se vuoi andare da un'altra parte, oppure tocca Ferma.`);drawNav();status();}
 function guide(est){
  if(!run.dest||run.arrived||est.mass<0.45)return;
  const G=run.G,D=Core.nodeM(G,run.dest),once=(k,t)=>{if(run.ann.has(k))return false;run.ann.add(k);say(t);return true;};
