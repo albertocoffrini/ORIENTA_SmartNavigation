@@ -8,14 +8,16 @@ posizione sul grafo dei percorsi; tu puoi parlargli ("portami in cucina", "sono 
 
 ```
 ./avvia-telefono.sh          # Tailscale (https privato) + server; apri sul telefono l'indirizzo stampato
-./avvia-telefono.sh --model qwen3-vl:32b --vlm qwen3-vl:32b    # modelli più grandi (es. sul GX10)
+./avvia-telefono.sh qwen3:8b             # con quel modello Ollama, unico per tutto (sul Mac)
+./avvia-telefono.sh qwen3-vl:32b         # es. sul GX10: un modello grande che vede anche le foto
+./avvia-telefono.sh                      # senza nome: mostra i modelli scaricati e chiede quale usare
 ```
 
 Prima volta (Mac o Linux): `python3 -m venv .venv-tts && .venv-tts/bin/pip install -r requirements.txt`, e la voce
 Piper in `voci/it_IT-paola-medium.onnx` (non è in git). Whisper usa la GPU NVIDIA se c'è, altrimenti quella del Mac, altrimenti la CPU.
 
-Serve: Tailscale sul computer e sul telefono, Ollama con `qwen3:8b` (`ollama pull qwen3:8b`) e, per descrivere le foto,
-`qwen3.5` (`ollama pull qwen3.5`), l'ambiente `.venv-tts` con Piper e
+Serve: Tailscale sul computer e sul telefono, Ollama con il modello che vuoi usare (`ollama pull qwen3:8b`). Un solo
+modello fa tutto; se vede le immagini (es. `qwen3-vl:32b`) descrive anche le foto, l'ambiente `.venv-tts` con Piper e
 faster-whisper (voce e ascolto).
 
 ## Come è fatto
@@ -35,7 +37,7 @@ faster-whisper (voce e ascolto).
 | `orienta/luoghi.py` | nomi dei luoghi, regole fisse per le frasi tipiche | Mac |
 | `orienta/grafo.py` | grafo, percorso più breve, nomi dei punti | Mac |
 | `orienta/relativa.py` | «ho l'ufficio alle spalle», «appena passato a sinistra» → tratti di grafo con il verso | Mac |
-| `orienta/cartoline.py` | descrizione di ogni foto con un modello che vede (fissi, del momento, scritte, frase da dire), in background quando l'assistente è libero | Mac |
+| `orienta/cartoline.py` | descrizione di ogni foto (fissi, del momento, scritte, frase da dire), in background, se il modello vede le immagini | Mac |
 | `orienta/voce.py` | Whisper (ascolto) e Piper (voce) | Mac |
 | `server.py` | serve la pagina e gli indirizzi `/api/…` | Mac |
 | `dati/` | ambienti: casa (`casa.js`) e CNR (`cnr-b1.js`), più i JSON e la planimetria | — |

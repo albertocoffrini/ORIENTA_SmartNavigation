@@ -4,7 +4,7 @@
 Uso:
     python3 server.py                       # porta 8000, modello qwen3:8b
     python3 server.py --port 8000 --model qwen3.5:2b    # più leggero, meno preciso
-    python3 server.py --model qwen3-vl:32b --vlm qwen3-vl:32b   # su una macchina grande (GX10): un modello solo, più capace
+    python3 server.py --model qwen3-vl:32b              # un modello solo per tutto (assistente e foto)
 
 Indirizzi:
     /, /web/…, /dati/…   la pagina, il suo codice e gli ambienti
@@ -16,7 +16,7 @@ Indirizzi:
     /api/dbg             registro di prova dell'ascolto (finisce in debug-voce/)
     /api/foto            foto segnate a voce: elenco (GET ?env=), nuova, modifica o eliminazione (POST);
                          i file stanno in dati/foto/<ambiente>/ (esclusa da git: sono foto della casa);
-                         a ogni foto il VLM aggiunge una descrizione in background (orienta/cartoline.py)
+                         a ogni foto il modello (se vede le immagini) aggiunge una descrizione (orienta/cartoline.py)
 
 Piper e Whisper sono installati in .venv-tts: se lanci il server con il python di sistema, si
 riavvia da solo con quello dell'ambiente .venv-tts.
@@ -29,7 +29,6 @@ import os
 import re
 import sys
 import threading
-import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -82,7 +81,7 @@ def foto_scrivi(env, elenco):
 # campi della foto che il telefono può scrivere (posizione e direzione in unità della pianta, come i nodi)
 CAMPI_FOTO = ('x', 'y', 'dir', 'nodo', 'nota', 'quando', 'sicurezza', 'posizione', 'thumb')
 
-descrittore = None                           # coda delle descrizioni delle foto (orienta/cartoline.py), se c'è il VLM
+descrittore = None                           # coda delle descrizioni delle foto (orienta/cartoline.py), se il modello vede
 
 mondi = collections.OrderedDict()            # id del grafo (impronta calcolata dal telefono) → Mondo
 mondi_lock = threading.Lock()
@@ -168,8 +167,6 @@ class Handler(BaseHTTPRequestHandler):
         mid, testo = str(req.get('mondo_id') or ''), str(req.get('testo') or '').strip()[:500]
         if not testo:
             raise ValueError('frase vuota')
-        if descrittore:
-            descrittore.ultima_frase = time.time()   # le descrizioni delle foto aspettano che l'assistente sia libero
         with mondi_lock:
             if isinstance(req.get('mondo'), dict):
                 mondi[mid] = Mondo(req['mondo'])
@@ -255,11 +252,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description='Orienta: pagina + assistente + voce')
     ap.add_argument('--port', type=int, default=8000)
-    ap.add_argument('--model', default=agente.MODEL, help='modello dell\'assistente (Ollama)')
-    ap.add_argument('--vlm', default=cartoline.VLM, help='modello che descrive le foto (Ollama, deve vedere le immagini)')
+    ap.add_argument('--model', default=agente.MODEL, help='il modello Ollama, unico per tutto: assistente e descrizione delle foto')
     a = ap.parse_args()
     agente.MODEL = a.model
-    cartoline.VLM = a.vlm
     print(voce.carica_voce())
     threading.Thread(target=lambda: print(voce.carica_ascolto()), daemon=True).start()
     try:
@@ -268,13 +263,12 @@ def main():
     except Exception:
         print(f"Attenzione: Ollama non risponde o manca il modello {agente.MODEL}. L'assistente userà solo le regole.")
     global descrittore
-    if cartoline.vlm_installato():
+    if cartoline.modello_vede():
         descrittore = cartoline.Descrittore(FOTO, foto_lock, foto_elenco, foto_scrivi, log=voce.dbg)
         n = descrittore.accoda_mancanti()
-        print(f'Descrizioni delle foto con {cartoline.VLM}' + (f': {n} da fare' if n else '') +
-              ('' if descrittore.scambia() else ' (resta in memoria insieme all\'assistente)'))
+        print(f'Descrizioni delle foto con {agente.MODEL}' + (f': {n} da fare' if n else ''))
     else:
-        print(f'Descrizioni delle foto spente: manca il modello {cartoline.VLM} (ollama pull {cartoline.VLM})')
+        print(f'Descrizioni delle foto spente: {agente.MODEL} non vede le immagini (le foto si salvano lo stesso)')
     print(f'Orienta su http://localhost:{a.port}  (Ctrl+C per fermare)')
     ThreadingHTTPServer(('0.0.0.0', a.port), Handler).serve_forever()
 
