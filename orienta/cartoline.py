@@ -37,7 +37,11 @@ def descrivi(jpg_path, nota=''):
             'options': {'temperature': 0, 'num_predict': 600},
             'messages': [{'role': 'user', 'content': PROMPT.format(nota=nota or '—'), 'images': [img]}]}
     out = agente.ollama('/api/chat', body, timeout=300)
-    d = json.loads(out['message']['content'])
+    testo = out['message'].get('content') or ''
+    try:
+        d = json.loads(testo)
+    except ValueError:
+        raise ValueError(f'il modello non ha risposto in JSON ({out.get("done_reason")}): {testo[:200]!r}')
     if not isinstance(d, dict) or not d.get('frase'):
         raise ValueError('descrizione incompleta')
     lista = lambda v: [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else ([str(v)] if v else [])
@@ -67,6 +71,7 @@ class Descrittore:
         if (env, fid) not in self.attesa:
             self.attesa.add((env, fid))
             self.q.put((env, fid))
+            self.log(f'CARTOLINA {env} {fid} in coda (con {agente.MODEL})')
 
     def accoda_mancanti(self):
         """All'avvio: tutte le foto di tutti gli ambienti ancora senza descrizione."""
@@ -96,6 +101,7 @@ class Descrittore:
         if not f or f.get('descrizione') or not jpg.is_file():
             return
         t = time.time()
+        self.log(f'CARTOLINA {env} {fid} la descrivo con {agente.MODEL}…')
         d = descrivi(jpg, f.get('nota', ''))
         with self.lock:                          # rileggo: intanto la foto può essere stata spostata o eliminata
             elenco = self.leggi(env)

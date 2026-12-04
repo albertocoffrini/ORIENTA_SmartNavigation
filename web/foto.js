@@ -250,6 +250,8 @@ function fotoCard() {
       li('Fissi', d.fissi) + li('Del momento', d.temporanei) + li('Scritte', d.scritte)
     : '<span class="mut">Descrizione in arrivo: la fa il Mac quando l\'assistente è libero (circa mezzo minuto a foto).</span>';
   $('#fRifai').style.display = d ? 'block' : 'none';
+  clearTimeout(FOTO.attesaT);
+  if (!d) FOTO.attesaT = setTimeout(() => { if (selFoto() === p && !p.descrizione && $('#ed').classList.contains('on')) fotoCarica(); }, 10000);
 }
 $('#fRifai').onclick = async () => {
   const p = selFoto();
