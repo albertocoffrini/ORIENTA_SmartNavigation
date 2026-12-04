@@ -134,6 +134,7 @@ def trascrivi(raw, hint=''):
         pass
     dur = len(a) / 16000
     rms = float(np.sqrt(np.mean(a ** 2))) if len(a) else 0.0
+    t0 = time.time()
     with _stt_lock:
         segs, _ = _stt.transcribe(a, language='it', beam_size=1, vad_filter=True, condition_on_previous_text=False,
                                   initial_prompt=(hint[:500] or None),
@@ -144,6 +145,6 @@ def trascrivi(raw, hint=''):
     text = re.sub(r'^(?:(?:luoghi|comandi)\b[\s,:.]*)+', '', text, flags=re.I)   # a volte ripete l'inizio del suggerimento
     if any(b in text.lower() for b in BAD_STT) or dur < 0.4:
         text = ''
-    dbg(f'STT frase-{_stt_n % 40:02d} {dur:.1f}s rms={rms:.3f} -> {text!r}  scartati=' +
+    dbg(f'STT frase-{_stt_n % 40:02d} {dur:.1f}s, trascritta in {time.time() - t0:.1f}s, rms={rms:.3f} -> {text!r}  scartati=' +
         repr([(x.text.strip(), round(x.no_speech_prob, 2), round(x.avg_logprob, 2)) for x in segs if x not in keep]))
     return text

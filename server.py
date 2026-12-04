@@ -29,6 +29,7 @@ import os
 import re
 import sys
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -178,8 +179,9 @@ class Handler(BaseHTTPRequestHandler):
         if solo_regole:
             evs = parse_rules(testo, m.luoghi)
             return self.send_json(200, {'eventi': [describe(e) for e in evs]})
+        t0 = time.time()
         out = agente.rispondi(m, req.get('stato') or {}, testo, str(req.get('sessione') or ''), log=voce.dbg)
-        voce.dbg(f'AGENTE «{testo}» -> {json.dumps(out, ensure_ascii=False)}')
+        voce.dbg(f'AGENTE {time.time() - t0:.1f}s ({out.get("fonte")}, {agente.MODEL}) «{testo}» -> {json.dumps(out, ensure_ascii=False)}')
         return self.send_json(200, out)
 
     def foto(self):
