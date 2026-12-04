@@ -16,6 +16,8 @@ Azioni possibili:
     imposta_partenza   {nodo, verso?}                              "sono qui" prima di partire
     osservazioni       {eventi: [{tipo, luoghi, lato, neg}], affidabilita}   indizi morbidi
     ferma              {}
+    foto               {nota, nodo?}                               "segna questo punto": apre la fotocamera; con un luogo
+                                                                   detto ("ostacolo in ufficio") la foto va lì
 """
 import json
 import re
@@ -50,6 +52,8 @@ TOOLS = [
            'luogo': _S, 'lato': {'type': 'string', 'enum': ['destra', 'sinistra', '']}, 'negato': {'type': 'boolean'}}}}},
        ['eventi']),
     _f('ferma_navigazione', 'Ferma la navigazione.'),
+    _f('segna_punto', "La persona vuole segnare o ricordare qualcosa qui (si apre la fotocamera). Es: «segna questo gradino», «ricordati di questo quadro».",
+       {'nota': _S}),
 ]
 
 _storie = {}            # sessione → messaggi recenti
@@ -181,6 +185,10 @@ class Turno:
         self.st['navigazione'] = False
         return {'ok': True}
 
+    def segna_punto(self, nota='', **_):
+        self.azioni.append(azione_foto(self.m, self.said))
+        return {'ok': True, 'risposta': risposta_foto(self.azioni[-1]['nodo'], self.m)}
+
     def esegui(self, nome, args):
         f = getattr(self, nome, None) if nome in {t['function']['name'] for t in TOOLS} else None
         if not f:
@@ -215,28 +223,54 @@ class Turno:
         """Istruzioni fisse (uguali a ogni frase: Ollama può riusare il calcolo già fatto)."""
         m = self.m
         stanze = [p.name for p in m.luoghi.list if not (p.kind == 'node' and p.obj.get('type') == 'porta')]
-        return f"""Sei Orienta, assistente vocale che guida a piedi una persona in un edificio ({m.title}). Parli italiano.
-Le risposte sono lette ad alta voce mentre cammina: massimo due frasi brevi (meno di 25 parole), niente markdown.
-Parla alla persona: «sei in …», «gira a …», mai «sono in …». Usa forme neutre, senza maschile o femminile («ci sei quasi», non «sei arrivato/a»).
-Se chiede quali luoghi ci sono, nominane quattro o cinque dall'elenco Luoghi.
-Usa solo i dati in [Stato …] per posizione, distanze e svolte; se un dato manca dì che non lo sai. Non inventare mai luoghi, distanze o lati.
-Puoi chiacchierare. Usa uno strumento solo se la frase lo richiede.
+        return f"""Sei Orienta, un'assistente vocale cordiale che accompagna a piedi una persona in un edificio ({m.title}). Parli italiano, in modo naturale, come un'amica che conosce bene il posto.
+Le risposte vengono lette ad alta voce mentre la persona cammina: brevi (una o due frasi, al massimo 30 parole), niente elenchi né markdown.
+Rispondi a quello che la persona ha appena detto. Se saluta, saluta; se ringrazia, rispondi con naturalezza; se chiede «perché», spiega usando il percorso.
+NON ripetere posizione o indicazioni se la persona non le chiede: la guida a voce le dà già da sola al momento giusto. Non ripetere frasi che hai già detto.
+Parla alla persona («sei in …», «gira a …»). Usa forme neutre, senza maschile o femminile («ci sei quasi», non «sei arrivato/a»).
+Per posizione, distanze, svolte e percorso usa solo la «Situazione adesso»; se un dato manca, dì che non lo sai. Non inventare mai luoghi, distanze o lati.
+Non scrivere mai nomi di strumenti, parametri o la Situazione tra parentesi.
+Non sai com'è fatto un luogo (mobili, colori, oggetti) perché non lo vedi: se te lo chiedono, dì che non hai ancora una descrizione.
+Se la persona dice dove si trova usa sono_qui. Per saluti, domande e chiacchiere non usare strumenti.
 Luoghi: {', '.join(dict.fromkeys(stanze))}"""
 
     def stato_testo(self):
-        """Lo stato del momento, messo davanti alla frase dell'utente."""
+        """Lo stato del momento: va in un messaggio a parte, subito prima della frase dell'utente.
+        Completo solo se la frase parla di posizione o percorso: se il modello piccolo vede le indicazioni,
+        le ripete anche a «grazie» o «che bella giornata»."""
         m, st = self.m, self.st
+        if st.get('navigazione') and not PERCORSO_RE.search(nrm(self.said)):
+            meta = f" verso {m.name_of(st['destinazione'])}" if st.get('destinazione') else ''
+            return f'Situazione adesso: navigazione in corso{meta}. Le indicazioni le dà già la guida a voce: non ripeterle.'
         if not st.get('navigazione'):
-            return '[Stato: navigazione non in corso' + (f"; partenza impostata: {m.name_of(st['partenza'])}" if st.get('partenza') else '') + ']'
+            parti = ['navigazione non in corso']
+            if st.get('partenza'):
+                parti.append(f"partenza scelta: {m.name_of(st['partenza'])}")
+            if st.get('destinazione'):
+                parti.append(f"destinazione scelta: {m.name_of(st['destinazione'])}")
+            return 'Situazione adesso: ' + '; '.join(parti) + '.'
         parti = ['navigazione in corso']
         if st.get('destinazione'):
             parti.append(f"meta: {m.name_of(st['destinazione'])}")
-        parti.append(f"posizione stimata: {st.get('stanza') or 'non sicura'} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%)")
+        parti.append(f"posizione stimata: {st.get('stanza') or 'corridoio o passaggio'} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%)")
+        if st.get('percorso'):
+            parti.append('percorso da qui: ' + ' → '.join(st['percorso']))
         if st.get('metri_rimanenti') is not None:
             parti.append(f"mancano circa {st['metri_rimanenti']} metri")
         if st.get('prossima_svolta'):
             parti.append(f"prossima svolta: {st['prossima_svolta']}")
-        return '[Stato: ' + '; '.join(parti) + ']'
+        return 'Situazione adesso: ' + '; '.join(parti) + '.'
+
+
+PERCORSO_RE = re.compile(r'\b(dove|quant\w*|manca\w*|perch\w*|gir\w*|svolt\w*|strada|percorso|destra|sinistra|dritto|arriv\w*|meta|'
+                         r'lontan\w*|vicin\w*|metri|passi|prossim\w*|adesso|ora|poi|dopo|qui|qua|indicazion\w*|sbagliat\w*|perso|persa)\b')
+TRACCE = re.compile(r'\[?\s*(?:Stato|Situazione adesso)\b[^\]]*\]?|\b(?:girato_verso|best_path|sono_qui|posizione_relativa|aggiorna_posizione|segna_punto|ferma_navigazione)\b[^.]*\.?', re.I)
+
+
+def pulisci(testo):
+    """Toglie quello che il modello piccolo a volte copia dal contesto («[Stato: …]», «girato_verso corridoio»)."""
+    t = re.sub(r'\s+', ' ', TRACCE.sub('', testo or '')).strip(' ;')
+    return t
 
 
 def _args(a):
@@ -274,6 +308,8 @@ def conferma(nome, res, args):
         return 'Ok: ' + ', '.join(res.get('capito', [])) + '.'
     if nome == 'ferma_navigazione':
         return 'Ok, mi fermo.'
+    if nome == 'segna_punto':
+        return res['risposta']
     return 'Fatto.'
 
 
@@ -282,10 +318,12 @@ def rispondi_con_modello(mondo, stato, testo, sessione='', log=print):
     storia = _storie.setdefault(sessione, [])
     storia.append({'role': 'user', 'content': testo})
     # la storia contiene le frasi così come dette; lo stato va solo sull'ultima (il resto resta identico)
+    # istruzioni e storia restano identiche da una frase all'altra (Ollama riusa il calcolo); la situazione va subito prima della frase
     msgs = [{'role': 'system', 'content': turno.sistema()}, *storia[-STORIA:-1],
-            {'role': 'user', 'content': f'{turno.stato_testo()}\n{testo}'}]
+            {'role': 'system', 'content': turno.stato_testo()}, {'role': 'user', 'content': testo}]
     out = ollama('/api/chat', {'model': MODEL, 'messages': msgs, 'tools': TOOLS, 'stream': False, 'think': False,
-                               'keep_alive': '30m', 'options': {'temperature': 0, 'num_predict': 120}}, timeout=45)
+                               'keep_alive': '30m', 'options': {'temperature': 0.2, 'top_p': 0.9, 'repeat_penalty': 1.15,
+                                                                'num_predict': 150}}, timeout=45)
     msg = out.get('message', {})
     frasi = []
     for c in msg.get('tool_calls') or []:
@@ -294,7 +332,7 @@ def rispondi_con_modello(mondo, stato, testo, sessione='', log=print):
         res = turno.esegui(f.get('name'), args)
         log(f"strumento {f.get('name')} {json.dumps(args, ensure_ascii=False)} -> {json.dumps(res, ensure_ascii=False)}")
         frasi.append(conferma(f.get('name'), res, args))
-    risposta = ' '.join(frasi) if frasi else (msg.get('content') or '').strip() or 'Scusa, non ho capito.'
+    risposta = ' '.join(frasi) if frasi else pulisci(msg.get('content')) or 'Scusa, non ho capito: puoi ripetere?'
     risposta = risposta[:1].upper() + risposta[1:]
     storia.append({'role': 'assistant', 'content': risposta})
     del storia[:-STORIA]
@@ -324,7 +362,7 @@ def rispondi_con_regole(mondo, stato, testo):
         return {'risposta': 'Non ho capito, puoi ripetere?', 'parla': True, 'azioni': [], 'fonte': 'regole'}
     hard = next((e for e in evs if e['tipo'] in ('sono_in', 'vicino_a', 'entro_in') and not e['neg'] and e['places']), None)
     if hard:
-        N = L.node_of(hard['places'], testo)
+        N = L.node_of(hard['places'], FACE_RE.split(nrm(testo))[0])   # «girato verso la porta»: la porta è la direzione
         parti = FACE_RE.split(nrm(testo), maxsplit=1)      # "… girato verso il soggiorno"
         F = L.node(parti[1], parti[1]) if len(parti) > 1 else None
         if N:
@@ -391,7 +429,7 @@ def da_fermo_certo(mondo, stato, testo):
                 'azioni': [{'tipo': 'imposta_percorso', 'partenza': S, 'destinazione': D, 'verso': F, 'avvia': avvia}]}
     hard = next((e for e in parse_rules(testo, L) if e['tipo'] in ('sono_in', 'vicino_a') and not e['neg'] and e['places']), None)
     if hard:
-        N = L.node_of(hard['places'], testo)
+        N = L.node_of(hard['places'], FACE_RE.split(nrm(testo))[0])   # «girato verso la porta»: la porta è la direzione
         parti = FACE_RE.split(nrm(testo), maxsplit=1)
         F = L.node(parti[1], parti[1]) if len(parti) > 1 else None
         if N:
@@ -400,10 +438,44 @@ def da_fermo_certo(mondo, stato, testo):
     return None
 
 
+COMANDO_FOTO = (r'segna(?:la|lo|mi|re|lare)?|segnalo|memorizza(?:lo|la|re)?|ricorda(?:ti|melo|lo|re)?|annota(?:lo|re)?|salva(?:lo|la|re)?'
+                r'|fotografa(?:lo|la|re)?|fai una foto|scatta una foto|fare una foto|prendi nota')
+OSTACOLI = r'ostacol\w*|gradin\w*|scalin\w*|buc\w*|pericol\w*|inciampo|sporgen\w*'
+SEGNA_RE = re.compile(rf'\b(?:{COMANDO_FOTO})\b|\bho trovato\b|\b(?:{OSTACOLI})\b')
+FOTO_RISPOSTA = 'Ok, inquadra e tocca il pulsante, oppure di\' «scatta».'
+
+
+def nota_da(testo):
+    """La frase detta, senza il comando: «segna che qui c'è un gradino» → «qui c'è un gradino»; «memorizza questo punto» → ''."""
+    t = re.sub(r"^\s*(?:(?:ok|ehi|allora|dai|ciao)\s+)?(?:orienta\s+)?", '', testo.strip(), flags=re.I)
+    t = re.sub(r'^(?:(?:voglio|vorrei|devo|puoi|potresti)\s+)?(?:' + COMANDO_FOTO + r')\b\s*(?:(?:che|di)\b\s*)?', '', t, flags=re.I).strip(' ,.:;')
+    if re.fullmatch(r"(?:(?:questo|questa|il|un)\s+)?(?:punto|posto|luogo|cosa)?\s*(?:qui|qua)?", t, flags=re.I):
+        return ''
+    return t[:1].upper() + t[1:]
+
+
+def azione_foto(mondo, testo):
+    """Il luogo detto nella frase, se c'è, decide dove va la foto; altrimenti il telefono usa la posizione attuale."""
+    P = mondo.luoghi.resolve(testo)
+    N = mondo.luoghi.node_of(P, testo) if P else None
+    return {'tipo': 'foto', 'nota': nota_da(testo), 'nodo': N}
+
+
+def risposta_foto(nodo, mondo):
+    if not nodo or not mondo:
+        return FOTO_RISPOSTA
+    nome = mondo.name_of(nodo)
+    prep = 'alla' if (mondo.by_id[nodo].get('type') == 'porta') else 'in'
+    return f'Ok, la metto {prep} {nome}. ' + FOTO_RISPOSTA[4:]
+
+
 def comando_certo(mondo, stato, testo):
-    """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi, posizione relativa, "sono qui"."""
+    """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi, foto, posizione relativa, "sono qui"."""
     if (stato or {}).get('navigazione') and STOP_RE.search(nrm(testo)):
         return {'risposta': 'Ok, mi fermo.', 'parla': True, 'azioni': [{'tipo': 'ferma'}], 'fonte': 'regole'}
+    if SEGNA_RE.search(nrm(testo)):
+        a = azione_foto(mondo, testo)
+        return {'risposta': risposta_foto(a['nodo'], mondo), 'parla': True, 'azioni': [a], 'fonte': 'regole'}
     return (relativa_certa(mondo, stato, testo) or posizione_certa(mondo, stato, testo) or indizi_certi(mondo, stato, testo)
             or da_fermo_certo(mondo, stato, testo))
 

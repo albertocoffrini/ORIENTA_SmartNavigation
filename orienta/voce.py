@@ -5,6 +5,7 @@ Sono installati in .venv-tts (vedi server.py, che si riavvia da solo con quel Py
 """
 import collections
 import io
+import re
 import os
 import shutil
 import subprocess
@@ -27,7 +28,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent.parent
 VOICE_FILE = ROOT / 'voci' / 'it_IT-paola-medium.onnx'
-STT_MODEL = 'small'
+STT_MODEL = 'large-v3-turbo'   # su 10 frasi vere: molto meno errori di 'small'; ~1,5 s a frase con la GPU (MPS) di un M1 Pro
 DBG_DIR = ROOT / 'debug-voce'          # registro di prova dell'ascolto (ignorato da git)
 BAD_STT = ('sottotitoli', 'amara.org', 'grazie per la visione', 'iscriviti', 'a cura di')   # frasi inventate tipiche di Whisper
 FFMPEG = shutil.which('ffmpeg')
@@ -89,8 +90,11 @@ def carica_ascolto():
     if not WhisperModel:
         return 'Ascolto continuo non disponibile: manca faster-whisper in .venv-tts'
     try:
-        _stt = WhisperModel(STT_MODEL, device='cpu', compute_type='int8')
-        return f'Ascolto continuo pronto (Whisper {STT_MODEL})'
+        try:
+            _stt, dove = WhisperModel(STT_MODEL, device='mps', compute_type='float16'), 'GPU'
+        except Exception:                       # MPS di ctranslate2 è sperimentale: ripiego sulla CPU (~4 s a frase)
+            _stt, dove = WhisperModel(STT_MODEL, device='cpu', compute_type='int8'), 'CPU'
+        return f'Ascolto continuo pronto (Whisper {STT_MODEL}, {dove})'
     except Exception as e:
         return f'Whisper non disponibile: {e}'
 
@@ -119,10 +123,12 @@ def trascrivi(raw, hint=''):
     rms = float(np.sqrt(np.mean(a ** 2))) if len(a) else 0.0
     with _stt_lock:
         segs, _ = _stt.transcribe(a, language='it', beam_size=1, vad_filter=True, condition_on_previous_text=False,
-                                  initial_prompt=(hint[:500] or None))
+                                  initial_prompt=(hint[:500] or None),
+                                  temperature=0)   # niente nuovi tentativi: sulla GPU (MPS) a volte duravano 30-70 s
         segs = list(segs)
     keep = [x for x in segs if x.no_speech_prob < 0.5 and x.avg_logprob > -1.0 and x.compression_ratio < 2.4]
     text = ' '.join(x.text.strip() for x in keep).strip()
+    text = re.sub(r'^(?:(?:luoghi|comandi)\b[\s,:.]*)+', '', text, flags=re.I)   # a volte ripete l'inizio del suggerimento
     if any(b in text.lower() for b in BAD_STT) or dur < 0.4:
         text = ''
     dbg(f'STT frase-{_stt_n % 40:02d} {dur:.1f}s rms={rms:.3f} -> {text!r}  scartati=' +

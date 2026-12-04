@@ -30,7 +30,7 @@
 
  <div id="pickCard" class="card"><div class="small mut" style="font-weight:700">PUNTO SELEZIONATO</div><div id="pickName" style="font-weight:700;margin:2px 0 10px"></div>
   <div class="row"><button class="btn sm grow" id="pickStart">Parto da qui</button><button class="btn pri sm grow" id="pickDest">Voglio andare qui</button></div></div>
- <button id="vFab" aria-label="Parla"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+ <button id="vFab" aria-label="Parla"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="vlab">Parla</span></button>
  <div id="vLive"></div>
  <div id="routeCard" class="card">
    <div class="route">
@@ -52,7 +52,7 @@
    <div id="routeLive" class="small" style="display:none;margin:0 0 8px;color:var(--ink)"></div>
    <div id="chatLive" class="small" style="display:none;font-weight:600;color:var(--acc);margin:4px 0"></div>
    <div id="chat"></div>
-   <form id="chatForm" class="row" style="margin:6px 0 8px"><input id="chatIn" class="grow" placeholder="Scrivi o detta: «dall'ingresso portami in cucina», «dove sono?»…" autocomplete="off"><button type="button" class="btn sm micbtn" id="bChatMic" aria-label="Detta"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn sm" type="submit">Invia</button></form>
+   <form id="chatForm" class="row" style="margin:6px 0 8px"><input id="chatIn" class="grow" placeholder="Scrivi: «dall'ingresso portami in cucina», «dove sono?»…" autocomplete="off"><button class="btn sm" type="submit">Invia</button></form>
   </div>
   <button class="btn pri xl" id="bRun" style="width:100%"><svg class="i" viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4 7-19z"/></svg>Avvia</button>
   <div class="run-only">
@@ -84,8 +84,16 @@
 <section id="ed">
  <div class="stage"><canvas id="cv"></canvas></div>
  <div id="edTools">
-  <div class="seg" id="modes">
-   <button data-m="nodo" class="on">Nodo</button><button data-m="arco">Arco</button><button data-m="sposta">Sposta</button><button data-m="elimina">Elimina</button><button data-m="scala">Scala</button><button data-m="geo">Georef.</button>
+  <div id="editWrap">
+   <button class="btn" id="bEdit" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg><span id="bEditLab">Modifica</span><span id="bEditX" aria-hidden="true">✕</span></button>
+   <div id="modes" role="menu">
+    <button data-m="nodo" role="menuitem">Nodo<small>aggiungi o modifica un punto</small></button>
+    <button data-m="arco" role="menuitem">Arco<small>collega o scollega due punti</small></button>
+    <button data-m="sposta" role="menuitem">Sposta<small>trascina un punto</small></button>
+    <button data-m="elimina" role="menuitem">Elimina<small>togli punti, collegamenti, foto</small></button>
+    <button data-m="scala" role="menuitem">Scala<small>correggi con una distanza nota</small></button>
+    <button data-m="geo" role="menuitem">Georeferenzia<small>coordinate dei punti di controllo</small></button>
+   </div>
   </div>
  </div>
  <div class="fabs">
@@ -95,6 +103,9 @@
  </div>
  <div id="fileMenu">
   <div style="padding:6px 8px 8px"><div class="small mut" style="font-weight:700;margin-bottom:4px">AMBIENTE</div><select class="envSel" aria-label="Ambiente" style="width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);padding:0 8px;font-weight:600"></select></div><hr>
+  <div class="small mut" style="font-weight:700;padding:2px 8px 4px">LIVELLI</div>
+  <button class="mi" id="bFoto"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span class="grow">Foto</span><span id="bFotoSt" class="small mut">spento</span></button>
+  <hr>
   <label class="mi" for="fJson">Importa grafo…</label><input type="file" id="fJson" accept=".json,application/json">
   <button class="mi" id="bExport">Esporta grafo</button>
   <button class="mi" id="bGeoJson">Esporta GeoJSON</button>
@@ -114,6 +125,16 @@
    <label class="field" style="margin-top:10px"><span>Tipo</span><select id="nType">
     <option value="punto">Punto</option><option value="porta">Porta</option><option value="stanza">Stanza</option><option value="incrocio">Incrocio</option><option value="scale">Scale</option><option value="ascensore">Ascensore</option></select></label>
    <button class="btn" id="nDel" style="margin-top:10px;color:var(--bad);width:100%">Elimina nodo</button>
+  </div>
+  <div class="card" id="fotoBox" style="display:none">
+   <b class="t">Foto</b>
+   <a id="fImgA" target="_blank" rel="noopener"><img id="fImg" alt="Foto segnata"></a>
+   <label class="field" style="margin-top:10px"><span>Nota</span><input type="text" id="fNota" placeholder="Cosa c'è qui"></label>
+   <div class="row" style="margin-top:10px;align-items:center"><button class="btn sm" id="fRotL" aria-label="Ruota a sinistra">⟲ 15°</button><span id="fDir" class="small grow" style="text-align:center"></span><button class="btn sm" id="fRotR" aria-label="Ruota a destra">⟳ 15°</button></div>
+   <p id="fInfo" class="small mut" style="margin:8px 0 0"></p>
+   <div id="fDesc" class="small"></div>
+   <button class="btn sm" id="fRifai" style="margin-top:8px;width:100%">Rifai la descrizione</button>
+   <button class="btn" id="fDel" style="margin-top:10px;color:var(--bad);width:100%">Elimina foto</button>
   </div>
   <div class="card" id="geoBox" style="display:none">
    <b class="t">Punti di controllo</b>
@@ -218,6 +239,17 @@
 </div>
 <div id="msg" role="status" aria-live="polite"></div>
 
+<div id="cam" role="dialog" aria-modal="true" aria-label="Fotocamera" data-s="">
+ <video id="camVideo" playsinline muted autoplay></video><img id="camPrev" alt="">
+ <div id="camTop"><div id="camNota"></div><div id="camMsg"></div></div>
+ <div id="camBar">
+  <button class="btn" id="camClose">Annulla</button>
+  <button id="camShot" aria-label="Scatta"></button>
+  <button class="btn pri" id="camOpen">Apri fotocamera</button>
+  <button class="btn pri" id="camRetry">Riprova</button>
+ </div>
+ <input type="file" id="camFile" accept="image/*" capture="environment" hidden>
+</div>
 <script src="dati/casa.js"></script>
 <script src="dati/cnr-b1.js"></script>
 <script src="web/filtro.js"></script>
@@ -232,6 +264,7 @@
 <script src="web/ascolto.js"></script>
 <script src="web/procedura.js"></script>
 <script src="web/naviga-mappa.js"></script>
+<script src="web/foto.js"></script>
 <script src="web/avvio.js"></script>
 </body>
 </html>

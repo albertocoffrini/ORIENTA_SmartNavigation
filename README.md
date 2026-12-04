@@ -10,7 +10,8 @@ posizione sul grafo dei percorsi; tu puoi parlargli ("portami in cucina", "sono 
 ./avvia-telefono.sh          # Tailscale (https privato) + server; apri sul telefono l'indirizzo stampato
 ```
 
-Serve: Tailscale sul Mac e sul telefono, Ollama con `qwen3:8b` (`ollama pull qwen3:8b`), l'ambiente `.venv-tts` con Piper e
+Serve: Tailscale sul Mac e sul telefono, Ollama con `qwen3:8b` (`ollama pull qwen3:8b`) e, per descrivere le foto,
+`qwen3.5` (`ollama pull qwen3.5`), l'ambiente `.venv-tts` con Piper e
 faster-whisper (voce e ascolto).
 
 ## Come è fatto
@@ -23,12 +24,14 @@ faster-whisper (voce e ascolto).
 | `web/sensori.js`, `web/calibrazione.js` | passi, giroscopio, bussola, calibrazioni | telefono |
 | `web/navigazione.js`, `web/naviga-mappa.js` | guida, indicazioni in anticipo, mappa di Naviga | telefono |
 | `web/conversazione.js` | manda la frase al Mac ed esegue le azioni ricevute; chat | telefono |
+| `web/foto.js` | «segna questo punto» → fotocamera nell'app; foto con posizione e direzione, livello Foto nella Pianta | telefono |
 | `web/ascolto.js`, `web/voce.js` | microfono sempre aperto, voce in uscita | telefono |
 | `web/mappa.js`, `web/editor.js`, `web/procedura.js`, `web/base.js`, `web/avvio.js` | disegno, sezione Pianta, procedura guidata, avvio | telefono |
 | `orienta/agente.py` | **l'assistente**: Ollama + strumenti (`best_path`, `sono_qui`, …) → azioni | Mac |
 | `orienta/luoghi.py` | nomi dei luoghi, regole fisse per le frasi tipiche | Mac |
 | `orienta/grafo.py` | grafo, percorso più breve, nomi dei punti | Mac |
 | `orienta/relativa.py` | «ho l'ufficio alle spalle», «appena passato a sinistra» → tratti di grafo con il verso | Mac |
+| `orienta/cartoline.py` | descrizione di ogni foto con un modello che vede (fissi, del momento, scritte, frase da dire), in background quando l'assistente è libero | Mac |
 | `orienta/voce.py` | Whisper (ascolto) e Piper (voce) | Mac |
 | `server.py` | serve la pagina e gli indirizzi `/api/…` | Mac |
 | `dati/` | ambienti: casa (`casa.js`) e CNR (`cnr-b1.js`), più i JSON e la planimetria | — |
@@ -46,4 +49,5 @@ ORIENTA_TEST_MODELLO=1 python3 -m unittest orienta.test_agente      # anche le s
 ## Dati privati
 
 Le mappe del CNR vengono da TRUST-Loc e non vanno pubblicate. La pagina è raggiungibile solo dalla
-tua rete Tailscale. `debug-voce/` contiene registrazioni della tua voce ed è escluso da git.
+tua rete Tailscale. `debug-voce/` contiene registrazioni della tua voce ed è escluso da git, come
+`dati/foto/` (le foto segnate a voce: `foto.json` con posizione e direzione, i JPEG, e `cestino/` per quelle eliminate).

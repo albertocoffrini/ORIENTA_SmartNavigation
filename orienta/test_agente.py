@@ -85,6 +85,15 @@ class Regole(unittest.TestCase):
             self.assertEqual(out['azioni'][0]['tipo'], 'riposiziona', frase)
             self.assertIn(out['azioni'][0]['nodo'], ('pB', 'pS1'), frase)
 
+    def test_girato_verso_la_porta_non_e_una_porta_passata(self):
+        out = agente.rispondi(CASA, IN_NAV, 'mi trovo nella camera da letto girata verso la porta', log=lambda *_: None)
+        self.assertEqual((out['fonte'], out['azioni'][0]['tipo'], out['azioni'][0]['nodo']), ('regole', 'riposiziona', 'log'))
+
+    def test_altri_modi_di_dire_sono_qui(self):
+        for frase, nodo in (('adesso sto nel bagno', 'S3'), ('eccomi in cucina', 'cucina')):
+            out = agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)
+            self.assertEqual((out['fonte'], out['azioni'][0]['tipo'], out['azioni'][0]['nodo']), ('regole', 'riposiziona', nodo), frase)
+
     def test_sono_qui_sempre_senza_modello(self):
         out = agente.rispondi(CASA, IN_NAV, 'sono in ufficio', log=lambda *_: None)
         self.assertEqual((out['fonte'], out['azioni'][0]['nodo']), ('regole', 'S1'))
@@ -181,6 +190,30 @@ class Relativa(unittest.TestCase):
     def test_non_confonde_sono_in(self):
         out = agente.rispondi(CASA, IN_NAV, 'sono in cucina', log=lambda *_: None)
         self.assertEqual(out['azioni'][0]['tipo'], 'riposiziona')
+
+
+class Foto(unittest.TestCase):
+    def test_segna_apre_la_fotocamera(self):
+        for stato in (IN_NAV, FERMO):
+            for frase, nota in (("segna che qui c'è un gradino", "Qui c'è un gradino"), ('memorizza questo punto', ''),
+                                ('ricordati di questo quadro', 'Questo quadro'), ('fai una foto', ''),
+                                ('voglio segnalare un ostacolo in questo punto', 'Un ostacolo in questo punto'),
+                                ('ho trovato un ostacolo in questo punto', 'Ho trovato un ostacolo in questo punto')):
+                out = agente.rispondi(CASA, stato, frase, log=lambda *_: None)
+                self.assertEqual(out['azioni'], [{'tipo': 'foto', 'nota': nota, 'nodo': None}], frase)
+
+    def test_luogo_detto_decide_dove_va_la_foto(self):
+        for frase, nodo in (("c'è un ostacolo in ufficio", 'S1'), ('segna un gradino davanti alla porta del bagno ospiti', 'pB'),
+                            ('ho trovato un ostacolo in cucina', 'cucina')):
+            out = agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)
+            self.assertEqual(out['azioni'][0]['tipo'], 'foto', frase)
+            self.assertEqual(out['azioni'][0]['nodo'], nodo, frase)
+        self.assertIn('ufficio', agente.rispondi(CASA, IN_NAV, "c'è un ostacolo in ufficio", log=lambda *_: None)['risposta'])
+
+    def test_frasi_di_posizione_non_aprono_la_fotocamera(self):
+        for frase in ('sono in cucina', 'passo una porta a destra', "ho l'ufficio alle spalle"):
+            out = agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)
+            self.assertNotIn('foto', [a['tipo'] for a in out['azioni']], frase)
 
 
 @unittest.skipUnless(os.environ.get('ORIENTA_TEST_MODELLO'), 'serve Ollama: ORIENTA_TEST_MODELLO=1')

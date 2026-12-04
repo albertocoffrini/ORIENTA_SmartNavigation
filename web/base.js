@@ -15,7 +15,7 @@ function envGraph(id){const s=LS.get(envKey(id),null),d=clone(envOf(id).data());
  return fixGraph(d);}                                                                  // primo avvio o grafo vecchio
 let graph=envGraph(envId);
 const settings=Object.assign({stepLen:0.65,thr:1.2,refr:330,sign:1,axes:'auto',hsrc:'gyro',calib:[],gait:null,voice:false,sim:false,height:170,stepScale:1,step4:null,hgait:null},LS.get('gn.set',{}));
-let img=null,mode='nodo',sel=null,arcA=null,sc=[],geoSel=-1,view={z:1,ox:0,oy:0};
+let img=null,mode=null,sel=null,arcA=null,sc=[],geoSel=-1,view={z:1,ox:0,oy:0};
 const DARK=matchMedia('(prefers-color-scheme: dark)').matches;
 const PAL=DARK?{wall:'#d3dce1',grid:'rgba(255,255,255,.06)',label:'#aebbc3',door:'#e09a5a',win:'#6fbaff',feat:'#8796a0',
   room:{stanza:'#1c262d',corridoio:'#19232a',esterno:'#16291d',comune:'#20262a'}}

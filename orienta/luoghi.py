@@ -147,7 +147,7 @@ def parse_rules(text, L):
             ev.append({'tipo': 'esco_da', 'luogo': m[2], 'neg': False}); continue
         if m := re.search(r'\b(entro|sto entrando|entrando|entrato|entrata)\b(.*)', c):
             ev.append({'tipo': 'entro_in', 'luogo': m[2], 'neg': False}); continue
-        if re.search(r'\bport[ae]\b', c):
+        if re.search(r'\bport[ae]\b', FACE_RE.split(c)[0]):    # «girato verso la porta» è una direzione, non una porta passata
             pl = L.resolve(re.sub(r'\bport[ae]\b', '', c))
             # porta con un luogo ("attraverso la porta del bagno", "sono davanti alla porta dell'ufficio"): quella porta
             if pl and (re.search(r'\b(davanti|vicino|accanto|fianco|attravers\w*|sono|qui|qua)\b', c) or re.search(r'\bport[ae] (del|della|dello|dell|di)\b', c)):
@@ -157,7 +157,7 @@ def parse_rules(text, L):
             continue
         if m := re.search(r'\b(davanti|vicino|accanto|fianco)\b(.*)', c):
             ev.append({'tipo': 'vicino_a', 'luogo': m[2], 'neg': neg}); continue
-        if m := re.search(r'\b(sono|mi trovo|siamo|arrivat[oa]|qui|qua|in mezzo|al centro|adesso|ora|ci sono)\b(.*)', c):
+        if m := re.search(r'\b(sono|mi trovo|siamo|sto|stiamo|eccomi|eccoci|arrivat[oa]|qui|qua|in mezzo|al centro|adesso|ora|ci sono)\b(.*)', c):
             dove = FACE_RE.split(m[2])[0]          # "sono in cucina girato verso il soggiorno": il luogo è la cucina
             if L.resolve(dove):
                 ev.append({'tipo': 'sono_in', 'luogo': dove, 'neg': neg})

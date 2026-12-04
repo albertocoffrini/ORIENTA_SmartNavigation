@@ -69,7 +69,7 @@ function towardName(from,to,G){G=G||Core.build(graph);let prev=from,cur=to,len=0
 /* ---------- tabs ---------- */
 const isDesk=()=>innerWidth>=900;
 function showTab(t){$$('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));$$('main>section').forEach(x=>x.classList.toggle('on',x.id===t));$('#fileMenu').classList.remove('show');
- if(t==='ed')fitEd();if(t==='nav'){fillSelects();nfit=true;drawNav();}if(t==='set'){fillCal();renderLog();renderSetup();}}
+ if(t==='ed'){fitEd();fotoCarica();}if(t==='nav'){fillSelects();nfit=true;drawNav();}if(t==='set'){fillCal();renderLog();renderSetup();}}
 const menu=o=>document.body.classList.toggle('menu',o);
 $$('.tab').forEach(b=>b.onclick=()=>{showTab(b.dataset.tab);menu(false);});
 $('#menuBtn').onclick=()=>menu(!document.body.classList.contains('menu'));$('#menuBg').onclick=()=>menu(false);

@@ -7,3 +7,5 @@ __pycache__/
 voci/*.onnx
 # registri di prova dell'ascolto (contengono la tua voce)
 debug-voce/
+# foto segnate a voce (immagini della casa)
+dati/foto/

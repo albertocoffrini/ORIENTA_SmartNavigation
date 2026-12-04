@@ -13,11 +13,11 @@ $('#lExp').onclick=()=>{const L=run?run.log:lastLog;if(L)download(`sessione-${Da
 $('#lCopy').onclick=async()=>{const L=run?run.log:lastLog;if(!L)return;try{await navigator.clipboard.writeText(JSON.stringify(L));$('#lCopy').textContent='Copiato';setTimeout(()=>$('#lCopy').textContent='Copia log',1500);}catch(e){$('#lCopy').textContent='Copia non riuscita';}};
 
 function useGraph(g,note){if(!Array.isArray(g.nodes)||!Array.isArray(g.edges))throw 0;graph=fixGraph(g);geoFit();
- saveGraph();selNode(null);nfit=true;loadImg(()=>{fitEd();fillSelects();fillCal();drawNav();if(mode==='geo')renderGeo();});setHint(note);}
+ saveGraph();selNode(null);nfit=true;loadImg(()=>{fitEd();fillSelects();fillCal();drawNav();if(mode==='geo')renderGeo();});setHint(note);fotoCarica();}
 $('#bSite').onclick=()=>{useGraph(clone(envOf(envId).data()),`${envOf(envId).title}: pianta e grafo originali ripristinati.`);};
 function fillEnv(){for(const sel of $$('.envSel')){sel.innerHTML=ENVS.map(e=>`<option value="${esc(e.id)}">${esc(e.title)}</option>`).join('');sel.value=envId;}}
 function switchEnv(id){if(id===envId||!envOf(id))return;if(run)stopRun();envId=id;LS.set('gn.env',id);graph=envGraph(id);img=null;picked.clear();
  $('#sStart').innerHTML='';$('#sDest').innerHTML='';$('#cA').innerHTML='';$('#cB').innerHTML='';
- geoFit();selNode(null);nfit=true;fillEnv();fillSelects();fillCal();fitEd();drawNav();if(mode==='geo')renderGeo();msg(`Ambiente: ${envOf(id).title}`);}
+ geoFit();selNode(null);nfit=true;fillEnv();fillSelects();fillCal();fitEd();drawNav();if(mode==='geo')renderGeo();fotoSel(null);fotoCarica();msg(`Ambiente: ${envOf(id).title}`);}
 $$('.envSel').forEach(sel=>sel.onchange=()=>switchEnv(sel.value));fillEnv();
-geoFit();setHint();renderSetup();llmCheck();ttsCheck();loadImg(()=>{fillSelects();showTab(matchMedia('(pointer:coarse)').matches||!isDesk()?'nav':'ed');});
+geoFit();setHint();renderSetup();llmCheck();ttsCheck();fotoCarica();loadImg(()=>{fillSelects();showTab(matchMedia('(pointer:coarse)').matches||!isDesk()?'nav':'ed');});

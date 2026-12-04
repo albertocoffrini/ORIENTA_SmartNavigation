@@ -253,6 +253,8 @@ function statoTelefono() {
   if (run && run.est) {
     const e = run.est;
     Object.assign(s, { nodo: e.b, stanza: roomAt(e.x, e.y), sicurezza: +e.mass.toFixed(2), passi: run.idx });
+    const r = run.dest && Core.route(run.G, e.b, run.dest);
+    if (r) s.percorso = [...new Set(r.path.map(id => graph.nodes.find(n => n.id === id)).filter(n => n && !generic(n)).map(n => n.name))];
     const m = run.dest && maneuvers(run.G, e);
     if (m) {
       s.metri_rimanenti = Math.round(m.total);
@@ -316,6 +318,8 @@ async function eseguiAzioni(azioni) {
       applyEvents(evs, a.affidabilita || 0.8);
     } else if (a.tipo === 'ferma' && run) {
       stopRun();
+    } else if (a.tipo === 'foto') {
+      apriCamera(a.nota, a.nodo);
     }
   }
   return avviata;
@@ -325,6 +329,7 @@ async function eseguiAzioni(azioni) {
 async function handleUtterance(text) {
   text = String(text || '').trim();
   if (!text) return;
+  if (vocePerCamera(text)) return; // fotocamera aperta: «scatta», «annulla»
   // risposta a una domanda del sistema ("Sei in cucina?"): immediata, senza il Mac
   if (run && run.q) {
     const t = text.toLowerCase();

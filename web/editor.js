@@ -1,12 +1,20 @@
 /* Sezione Pianta: modifica di nodi e archi, georeferenziazione. */
 /* ---------- editor ---------- */
 const cv=$('#cv'),cx=cv.getContext('2d');
-const HINTS={nodo:'Tocca il vuoto per aggiungere un nodo, tocca un nodo per modificarlo',
+const HINTS={null:'Tocca un nodo per vederlo. Per cambiare la pianta tocca Modifica',nodo:'Tocca il vuoto per aggiungere un nodo, tocca un nodo per modificarlo',
  arco:'Tocca due nodi per collegarli o scollegarli',sposta:'Trascina un nodo per spostarlo',elimina:'Tocca un nodo o un collegamento per eliminarlo',
  scala:'Solo per correggere: tocca due punti di distanza nota',geo:'Tocca un punto riconoscibile e inserisci le coordinate'};
+for(const k of ['nodo','arco','sposta','elimina','scala','geo'])HINTS[k]+=' · tocca il pulsante in alto per uscire';
 function setHint(t){$('#hint').textContent=t||HINTS[mode];}
-$$('#modes [data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;arcA=null;sc=[];$('#scaleBox').style.display='none';$('#geoBox').style.display=mode==='geo'?'block':'none';
- $$('#modes [data-m]').forEach(x=>x.classList.toggle('on',x===b));if(mode==='geo')renderGeo();setHint();drawEd();});
+function setMode(m){mode=m||null;arcA=null;sc=[];$('#scaleBox').style.display='none';$('#geoBox').style.display=mode==='geo'?'block':'none';
+ $$('#modes [data-m]').forEach(x=>x.classList.toggle('on',x.dataset.m===mode));
+ const b=mode&&$(`#modes [data-m="${mode}"]`);$('#bEditLab').textContent=b?b.firstChild.textContent:'Modifica';$('#bEdit').classList.toggle('on',!!mode);
+ editMenu(false);if(mode==='geo')renderGeo();setHint();drawEd();}
+function editMenu(o){$('#editWrap').classList.toggle('open',o);$('#bEdit').setAttribute('aria-expanded',o);}
+/* tocco sul pulsante: con un modo attivo lo spegne, altrimenti apre/chiude l'elenco */
+$('#bEdit').onclick=e=>{e.stopPropagation();if(mode){setMode(null);return;}editMenu(!$('#editWrap').classList.contains('open'));};
+$$('#modes [data-m]').forEach(b=>b.onclick=e=>{e.stopPropagation();setMode(b.dataset.m);});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#editWrap'))editMenu(false);});
 function sizeEd(){const W=cv.parentElement.clientWidth,H=cv.parentElement.clientHeight,dpr=devicePixelRatio||1;
  if(W&&H&&(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr))){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}cx.setTransform(dpr,0,0,dpr,0,0);return [W,H];}
 function fitEd(){const [W,H]=sizeEd();if(!W||!H)return;fitView(view,W,H,{t:70,r:isDesk()?344:64,b:56,l:12});drawEd();}
@@ -26,6 +34,7 @@ function drawEd(){
  if(sc.length){cx.strokeStyle='#c4372c';cx.fillStyle='#c4372c';cx.lineWidth=2;const p=toScr(sc[0].x,sc[0].y);cx.beginPath();cx.arc(p.x,p.y,5,0,7);cx.fill();
   if(sc[1]){const q=toScr(sc[1].x,sc[1].y);cx.beginPath();cx.arc(q.x,q.y,5,0,7);cx.fill();cx.beginPath();cx.moveTo(p.x,p.y);cx.lineTo(q.x,q.y);cx.stroke();}}
  if(mode==='geo'||graph.geo.control.length)drawGeo();
+ if(FOTO.layer)drawFoto(cx);
  info();
 }
 function info(){const b=bbox(),T=graph.geo.transform;
@@ -36,20 +45,23 @@ function hitNode(sx,sy){let best=null,bd=14;for(const n of graph.nodes){const p=
 function hitEdge(sx,sy){const byId=new Map(graph.nodes.map(n=>[n.id,n]));let best=-1,bd=9;
  graph.edges.forEach(([a,b],i)=>{const A=byId.get(a),B=byId.get(b);if(!A||!B)return;const p=toScr(A.x,A.y),q=toScr(B.x,B.y);const dx=q.x-p.x,dy=q.y-p.y,L=dx*dx+dy*dy;
   let t=L?((sx-p.x)*dx+(sy-p.y)*dy)/L:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(p.x+t*dx-sx,p.y+t*dy-sy);if(d<bd){bd=d;best=i;}});return best;}
-function selNode(id){sel=id;const n=graph.nodes.find(n=>n.id===id);$('#nodeBox').style.display=n?'block':'none';if(n){$('#nName').value=n.name;$('#nType').value=n.type||'punto';}drawEd();}
+function selNode(id){if(id&&FOTO.sel)fotoSel(null);sel=id;const n=graph.nodes.find(n=>n.id===id);$('#nodeBox').style.display=n?'block':'none';if(n){$('#nName').value=n.name;$('#nType').value=n.type||'punto';}drawEd();}
 function delNode(id){graph.nodes=graph.nodes.filter(n=>n.id!==id);graph.edges=graph.edges.filter(e=>e[0]!==id&&e[1]!==id);if(sel===id)selNode(null);if(arcA===id)arcA=null;saveGraph();drawEd();}
 panZoom(cv,view,()=>drawEd(),{
- grab:(sx,sy)=>{if(mode==='sposta')return hitNode(sx,sy);if(mode==='geo'){const i=hitGeo(sx,sy);return i>=0?{geo:i}:null;}return null;},
- drag:(n,sx,sy)=>{const p=toImg(sx,sy);if(n.geo!=null){const c=graph.geo.control[n.geo];c.x=+p.x.toFixed(3);c.y=+p.y.toFixed(3);}else{n.x=+p.x.toFixed(3);n.y=+p.y.toFixed(3);}},
- drop:n=>{if(n.geo!=null){geoFit();renderGeo();}saveGraph();},
+ grab:(sx,sy)=>{const f=fotoGrab(sx,sy);if(f)return f;if(mode==='sposta')return hitNode(sx,sy);if(mode==='geo'){const i=hitGeo(sx,sy);return i>=0?{geo:i}:null;}return null;},
+ drag:(n,sx,sy)=>{if(n.foto){fotoDrag(n,sx,sy);return;}const p=toImg(sx,sy);if(n.geo!=null){const c=graph.geo.control[n.geo];c.x=+p.x.toFixed(3);c.y=+p.y.toFixed(3);}else{n.x=+p.x.toFixed(3);n.y=+p.y.toFixed(3);}},
+ drop:n=>{if(n.foto){fotoDrop(n);return;}if(n.geo!=null){geoFit();renderGeo();}saveGraph();},
  tap:clickEd});
 $('#zIn').onclick=()=>{zoomAt(view,cv.clientWidth/2,cv.clientHeight/2,1.3);drawEd();};$('#zOut').onclick=()=>{zoomAt(view,cv.clientWidth/2,cv.clientHeight/2,1/1.3);drawEd();};$('#zFit').onclick=fitEd;
 $('#bMenu').onclick=e=>{e.stopPropagation();$('#fileMenu').classList.toggle('show');};
 document.addEventListener('click',e=>{if(!e.target.closest('#fileMenu')&&!e.target.closest('#bMenu'))$('#fileMenu').classList.remove('show');});
 $$('#fileMenu .mi').forEach(m=>m.addEventListener('click',()=>{if(m.tagName!=='LABEL')$('#fileMenu').classList.remove('show');}));
+let lastType='punto';   // il nuovo nodo prende il tipo dell'ultimo creato o cambiato: più veloce mettere tante porte di fila
 function clickEd(sx,sy){
+ if(fotoTap(sx,sy))return;
  const n=hitNode(sx,sy),p=toImg(sx,sy);
- if(mode==='nodo'){if(n){selNode(n.id);return;}const id='n'+(graph.nextId++);graph.nodes.push({id,name:id,x:+p.x.toFixed(3),y:+p.y.toFixed(3),type:'punto'});saveGraph();selNode(id);setTimeout(()=>{$('#nName').focus();$('#nName').select();},30);}
+ if(!mode){selNode(n?n.id:null);return;}
+ if(mode==='nodo'){if(n){selNode(n.id);return;}const id='n'+(graph.nextId++);graph.nodes.push({id,name:id,x:+p.x.toFixed(3),y:+p.y.toFixed(3),type:lastType});saveGraph();selNode(id);setTimeout(()=>{$('#nName').focus();$('#nName').select();},30);}
  else if(mode==='arco'){if(!n){arcA=null;drawEd();return;}if(!arcA){arcA=n.id;drawEd();return;}if(arcA===n.id){arcA=null;drawEd();return;}
   const i=graph.edges.findIndex(([a,b])=>(a===arcA&&b===n.id)||(b===arcA&&a===n.id));if(i>=0)graph.edges.splice(i,1);else graph.edges.push([arcA,n.id]);arcA=n.id;saveGraph();drawEd();}
  else if(mode==='sposta'){if(n)selNode(n.id);}
@@ -63,7 +75,7 @@ $('#scaleOk').onclick=()=>{const m=parseFloat($('#scaleM').value),u=sc.length===
 $('#scaleNo').onclick=()=>{sc=[];$('#scaleBox').style.display='none';drawEd();};
 $('#nName').oninput=e=>{const n=graph.nodes.find(n=>n.id===sel);if(n){n.name=e.target.value.trim()||n.id;saveGraph();drawEd();}};
 $('#nName').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
-$('#nType').onchange=e=>{const n=graph.nodes.find(n=>n.id===sel);if(n){n.type=e.target.value;saveGraph();drawEd();}};
+$('#nType').onchange=e=>{const n=graph.nodes.find(n=>n.id===sel);if(n){n.type=lastType=e.target.value;saveGraph();drawEd();}};
 $('#nDel').onclick=()=>sel&&delNode(sel);
 $('#fJson').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>useGraph(JSON.parse(t),'Grafo importato.'))
  .catch(()=>setHint('File non valido: serve un JSON esportato da Orienta.'));e.target.value='';};
