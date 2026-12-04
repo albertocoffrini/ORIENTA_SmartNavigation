@@ -267,3 +267,5 @@ pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto;backgroun
 #vStop:active{transform:scale(.94)}
 body.running #vStop{display:grid}
 @media (min-width:900px){#vStop{bottom:24px;right:100px}}
+/* «ricentra»: la mappa ha smesso di seguirti perché l'hai spostata */
+#nzFit.ricentra{background:var(--acc);color:#fff;border-color:var(--acc)}

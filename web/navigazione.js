@@ -51,7 +51,7 @@ async function startRun(){
  run={c0:sens.cYaw,G,P:Core.init(G,s,e0.to),idx:0,h0:e0.hd,corr:0,dest:d,ann:new Set(),lastAsk:-99,asked:new Map(),q:null,arrived:false,est:null,t0:performance.now(),
   log:{app:'Orienta',version:1,date:new Date().toLocaleString('it-IT'),graph:graph.name,settings:{...settings},start:s,facing:e0.to,dest:d,steps:[],questions:[],gt:[],events:[],raw:[],rawFormat:'[ms, accelerazione lineare m/s², yaw integrato °]'}};
  run.est=Core.estimate(G,run.P);
- document.body.classList.add('running');nfit=true;
+ document.body.classList.add('running');nfit=true;SEGUI.on=true;SEGUI.h=null;segBtn();
  let t=`Partenza da ${nameOf(s)}.`;
  if(d){const r=Core.route(G,s,d);if(!r)t+=' Destinazione non raggiungibile nel grafo.';else if(r.path.length<2){t+=' Sei già a destinazione.';}else{const e1=Core.E(G,s,r.path[1]),tt=Core.turnText(Core.norm(e1.hd-e0.hd));
   t+=` Destinazione ${nameOf(d)}, circa ${Math.round(r.len)} metri. `+(tt==='prosegui dritto'?`Vai avanti verso ${towardName(s,r.path[1],G)}.`:`Prima ${tt}, poi vai verso ${towardName(s,r.path[1],G)}.`);}}
@@ -59,7 +59,7 @@ async function startRun(){
 runBtn();
  if(settings.voice&&!IOS&&!HF.on)convStart();else conv.state();
 }
-function stopRun(){if(!run)return;setTimeout(runBtn,0);convStop();logEv('stop','');lastLog=run.log;run=null;$('#qbox').style.display='none';document.body.classList.remove('running');nfit=true;try{wake&&wake.release();}catch(e){}say('Navigazione fermata.');drawNav();}
+function stopRun(){if(!run)return;setTimeout(runBtn,0);convStop();logEv('stop','');lastLog=run.log;run=null;$('#qbox').style.display='none';document.body.classList.remove('running');nfit=true;segBtn();try{wake&&wake.release();}catch(e){}say('Navigazione fermata.');drawNav();}
 $('#vStop').onclick=()=>{unlockSpeech();stopRun();};
 $('#bRun').onclick=()=>{$('#bRun').classList.remove('pulse');$('#routeLive').style.display='none';if(run){stopRun();return;}startRun();};
 function onStep(){

@@ -14,8 +14,9 @@ function drawPlan(c,V,W,H,dim,labelA=1){
  const P=graph.plan,mU=1/graph.scale;
  if(img){c.globalAlpha=dim?0.55:1;c.drawImage(img,V.ox,V.oy,graph.imgW*V.z,graph.imgH*V.z);c.globalAlpha=1;}
  /* griglia 1 m */
- if(V.z*mU>=8){c.strokeStyle=PAL.grid;c.lineWidth=1;const x0=Math.floor(-V.ox/V.z/mU),x1=Math.ceil((W-V.ox)/V.z/mU),y0=Math.floor(-V.oy/V.z/mU),y1=Math.ceil((H-V.oy)/V.z/mU);
-  c.beginPath();for(let i=x0;i<=x1;i++){const x=i*mU*V.z+V.ox;c.moveTo(x,0);c.lineTo(x,H);}for(let j=y0;j<=y1;j++){const y=j*mU*V.z+V.oy;c.moveTo(0,y);c.lineTo(W,y);}c.stroke();}
+ if(V.z*mU>=8){c.strokeStyle=PAL.grid;c.lineWidth=1;const pd=V.rot?Math.hypot(W,H):0;   // mappa ruotata: la griglia deve coprire anche gli angoli
+  const x0=Math.floor((-pd-V.ox)/V.z/mU),x1=Math.ceil((W+pd-V.ox)/V.z/mU),y0=Math.floor((-pd-V.oy)/V.z/mU),y1=Math.ceil((H+pd-V.oy)/V.z/mU);
+  c.beginPath();for(let i=x0;i<=x1;i++){const x=i*mU*V.z+V.ox;c.moveTo(x,-pd);c.lineTo(x,H+pd);}for(let j=y0;j<=y1;j++){const y=j*mU*V.z+V.oy;c.moveTo(-pd,y);c.lineTo(W+pd,y);}c.stroke();}
  if(P.shapes){c.globalAlpha=DARK?0.55:1;for(const sh of P.shapes){poly(sh.poly);c.fillStyle=sh.fill;c.fill();}c.globalAlpha=1;}
  for(const r of P.rooms){if(r.fill===false){poly(r.poly);c.strokeStyle=DARK?'rgba(255,255,255,.18)':'rgba(0,0,0,.18)';c.lineWidth=1;c.stroke();continue;}poly(r.poly);c.fillStyle=PAL.room[r.type]||PAL.room.stanza;c.fill();}
  c.strokeStyle=PAL.feat;c.lineWidth=1;
@@ -30,12 +31,16 @@ function drawPlan(c,V,W,H,dim,labelA=1){
   c.strokeStyle=PAL.door;c.lineWidth=Math.max(2,0.05*mU*V.z);c.setLineDash([6,4]);c.beginPath();c.moveTo(a,b);c.lineTo(d,e);c.stroke();c.setLineDash([]);}
  c.lineCap='butt';
  const fs=Math.min(18,0.32*mU*V.z);
- if(fs>=9){c.globalAlpha=labelA;c.font=`600 ${fs}px system-ui`;c.textAlign='center';c.textBaseline='middle';c.fillStyle=PAL.label;
+ if(fs>=9){const Rt=V.rot,L=(x,y)=>{const [a,b]=S(x,y);return Rt?rotPt(a,b,Rt):[a,b];};
+  if(Rt){c.save();c.setTransform(Rt.dpr,0,0,Rt.dpr,0,0);}   // mappa ruotata: le scritte restano dritte
+  c.globalAlpha=labelA;c.font=`600 ${fs}px system-ui`;c.textAlign='center';c.textBaseline='middle';c.fillStyle=PAL.label;
   c.lineJoin='round';c.lineWidth=4;
-  for(const r of P.rooms){if(!r.name)continue;const [x,y]=S(...r.label);c.strokeStyle=PAL.room[r.type]||PAL.room.stanza;c.strokeText(r.name,x,y);c.fillText(r.name,x,y);}
-  for(const f of P.features){if(!f.name)continue;const xs=f.poly.map(p=>p[0]),ys=f.poly.map(p=>p[1]);const [x,y]=S((Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2);c.fillText(f.name,x,y);}
-  c.textAlign='start';c.textBaseline='alphabetic';c.globalAlpha=1;}
+  for(const r of P.rooms){if(!r.name)continue;const [x,y]=L(...r.label);c.strokeStyle=PAL.room[r.type]||PAL.room.stanza;c.strokeText(r.name,x,y);c.fillText(r.name,x,y);}
+  for(const f of P.features){if(!f.name)continue;const xs=f.poly.map(p=>p[0]),ys=f.poly.map(p=>p[1]);const [x,y]=L((Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2);c.fillText(f.name,x,y);}
+  c.textAlign='start';c.textBaseline='alphabetic';c.globalAlpha=1;if(Rt)c.restore();}
 }
+/* punto dello schermo ruotato attorno a (cx,cy) di a radianti (vista ruotata della navigazione) */
+function rotPt(x,y,R,inv){const a=inv?-R.a:R.a,dx=x-R.cx,dy=y-R.cy;return [R.cx+dx*Math.cos(a)-dy*Math.sin(a),R.cy+dx*Math.sin(a)+dy*Math.cos(a)];}
 /* pan / zoom / pizzico condiviso tra editor e navigazione */
 function panZoom(c,V,redraw,h={}){
  const pts=new Map();let g=null;

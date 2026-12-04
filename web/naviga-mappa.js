@@ -1,15 +1,26 @@
 /* Mappa della sezione Naviga: posizione stimata, percorso, tocco sui punti. */
 /* nav map */
 const nview={z:1,ox:0,oy:0};let nfit=true;
+/* durante il cammino la mappa ti segue: tu un po' sotto il centro, la direzione in cui cammini in alto (come un navigatore).
+   Se la sposti con le dita smette (e torna col nord in alto); il pulsante «ricentra» la rimette a seguirti. */
+const SEGUI={on:true,m:14,h:null};   // m: metri visibili in larghezza
 function drawNav(){
  const shh=$('#nav .sheet');if(shh)$('#nav').style.setProperty('--pickb',(shh.offsetHeight+12)+'px');
  const W=nv.parentElement.clientWidth,H=nv.parentElement.clientHeight,dpr=devicePixelRatio||1;if(!W||!H)return;
  if(nv.width!==Math.round(W*dpr)||nv.height!==Math.round(H*dpr)){nv.width=Math.round(W*dpr);nv.height=Math.round(H*dpr);}
  nx.setTransform(dpr,0,0,dpr,0,0);
- if(nfit){const sh=$('#nav .sheet'),top=$('#routeCard'),tb=top&&top.offsetHeight?top.offsetTop+top.offsetHeight+10:16;fitView(nview,W,H,isDesk()?{t:tb,r:72,b:20,l:432}:{t:tb,r:60,b:sh.offsetHeight+10,l:12});nfit=false;
+ nview.rot=null;
+ const segui=run&&run.est&&SEGUI.on;
+ if(segui){const sh=$('#nav .sheet'),top=$('#routeCard'),tb=top&&top.offsetHeight?top.offsetTop+top.offsetHeight+10:16,bt=isDesk()?20:sh.offsetHeight+10;
+  const l=isDesk()?432:0,fw=W-l,fh=Math.max(80,H-tb-bt),cx=l+fw/2,cy=tb+fh*0.68;
+  const h=Core.norm(heading());SEGUI.h=SEGUI.h==null?h:Core.norm(SEGUI.h+0.35*Core.norm(h-SEGUI.h));   // gira la mappa con un po' di dolcezza
+  nview.z=fw/(SEGUI.m/graph.scale);nview.ox=cx-run.est.x/graph.scale*nview.z;nview.oy=cy-run.est.y/graph.scale*nview.z;
+  nview.rot={a:(-90-SEGUI.h)*Math.PI/180,cx,cy,dpr};nfit=false;}
+ if(nfit&&!segui){const sh=$('#nav .sheet'),top=$('#routeCard'),tb=top&&top.offsetHeight?top.offsetTop+top.offsetHeight+10:16;fitView(nview,W,H,isDesk()?{t:tb,r:72,b:20,l:432}:{t:tb,r:60,b:sh.offsetHeight+10,l:12});nfit=false;
   if(run&&!run.zoomed&&run.est){run.zoomed=true;const l=isDesk()?432:12,r=isDesk()?72:60,bt=isDesk()?20:sh.offsetHeight+10,fw=W-l-r,fh=H-tb-bt;
    const zt=Math.min(fw,fh)/(18/graph.scale),z=Math.min(nview.z*4,Math.max(nview.z*1.5,zt));
    nview.z=z;nview.ox=l+fw/2-run.est.x/graph.scale*z;nview.oy=tb+fh/2-run.est.y/graph.scale*z;}}nx.clearRect(0,0,W,H);
+ nx.save();if(nview.rot){nx.translate(nview.rot.cx,nview.rot.cy);nx.rotate(nview.rot.a);nx.translate(-nview.rot.cx,-nview.rot.cy);}
  drawPlan(nx,nview,W,H,true);
  const m2s=(x,y)=>({x:x/graph.scale*nview.z+nview.ox,y:y/graph.scale*nview.z+nview.oy});
  const G=run?run.G:Core.build(graph);
@@ -34,6 +45,7 @@ function drawNav(){
  }
  const L=run?run.log:lastLog;
  if(L)for(const g of L.gt.slice(-6)){const s=m2s(g.x,g.y);nx.strokeStyle='#c4372c';nx.lineWidth=3;nx.beginPath();nx.moveTo(s.x-6,s.y-6);nx.lineTo(s.x+6,s.y+6);nx.moveTo(s.x+6,s.y-6);nx.lineTo(s.x-6,s.y+6);nx.stroke();}
+ nx.restore();
 }
 function pickAt(sx,sy){const G=Core.build(graph);let best=null,bd=28;
  for(const n of graph.nodes){if(!G.adj.get(n.id).length)continue;const x=n.x*nview.z+nview.ox,y=n.y*nview.z+nview.oy,d=Math.hypot(x-sx,y-sy);if(d<bd){bd=d;best=n;}}
@@ -41,11 +53,15 @@ function pickAt(sx,sy){const G=Core.build(graph);let best=null,bd=28;
  $('#pickName').textContent=labelOf(best);card.classList.toggle('show',true);
  const set=(sel)=>{picked.add(best.id);fillSelects();$(sel).value=best.id;fillFace(true);card.classList.toggle('show',false);drawNav();};
  $('#pickStart').onclick=()=>set('#sStart');$('#pickDest').onclick=()=>set('#sDest');}
-panZoom(nv,nview,()=>drawNav(),{tap:(sx,sy)=>{if(!run&&!gtMode){pickAt(sx,sy);return;}if(!gtMode)return;if(!run){msg('Prima premi Avvia.');return;}
+panZoom(nv,nview,()=>{if(run&&SEGUI.on){SEGUI.on=false;nview.rot=null;segBtn();}drawNav();},{tap:(sx,sy)=>{if(nview.rot)[sx,sy]=rotPt(sx,sy,nview.rot,true);if(!run&&!gtMode){pickAt(sx,sy);return;}if(!gtMode)return;if(!run){msg('Prima premi Avvia.');return;}
  const x=(sx-nview.ox)/nview.z*graph.scale,y=(sy-nview.oy)/nview.z*graph.scale;
  let near=null,bd=Infinity;for(const n of graph.nodes){const d=Math.hypot(n.x*graph.scale-x,n.y*graph.scale-y);if(d<bd){bd=d;near=n;}}
  const e=run.est,err=e?Math.hypot(e.x-x,e.y-y):null,ll=toLatLon(x/graph.scale,y/graph.scale);
  run.log.gt.push({t:nowS(),step:run.idx,x:+x.toFixed(2),y:+y.toFixed(2),lon:ll&&+ll[0].toFixed(8),lat:ll&&+ll[1].toFixed(8),nearestNode:near&&near.id,estX:e&&+e.x.toFixed(2),estY:e&&+e.y.toFixed(2),conf:e&&+e.mass.toFixed(2),error:err&&+err.toFixed(2)});
  msg(err!=null?`Posizione reale segnata. Errore della stima: ${err.toFixed(2)} m.`:'Posizione reale segnata.');drawNav();}});
-$('#nzIn').onclick=()=>{zoomAt(nview,nv.clientWidth/2,nv.clientHeight/2,1.3);drawNav();};$('#nzOut').onclick=()=>{zoomAt(nview,nv.clientWidth/2,nv.clientHeight/2,1/1.3);drawNav();};$('#nzFit').onclick=()=>{nfit=true;drawNav();};
+/* + e − durante il cammino cambiano quanto si vede, senza smettere di seguire; «adatta» diventa «ricentra» */
+$('#nzIn').onclick=()=>{if(run&&SEGUI.on){SEGUI.m=Math.max(5,SEGUI.m/1.3);drawNav();return;}zoomAt(nview,nv.clientWidth/2,nv.clientHeight/2,1.3);drawNav();};
+$('#nzOut').onclick=()=>{if(run&&SEGUI.on){SEGUI.m=Math.min(80,SEGUI.m*1.3);drawNav();return;}zoomAt(nview,nv.clientWidth/2,nv.clientHeight/2,1/1.3);drawNav();};
+$('#nzFit').onclick=()=>{if(run){SEGUI.on=true;SEGUI.h=null;segBtn();drawNav();return;}nfit=true;drawNav();};
+function segBtn(){const b=$('#nzFit');if(b){b.classList.toggle('ricentra',!!run&&!SEGUI.on);b.setAttribute('aria-label',run&&!SEGUI.on?'Ricentra: la mappa torna a seguirti':'Adatta');}}
 addEventListener('resize',()=>{if($('#ed').classList.contains('on'))fitEd();else{nfit=true;drawNav();}});
