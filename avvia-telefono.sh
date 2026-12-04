@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Avvia Orienta per il telefono attraverso Tailscale (indirizzo https privato e fisso).
 # Va sul Mac e su Linux (es. GX10).   Uso:  ./avvia-telefono.sh        Ctrl+C per fermare
+# Altri modelli:  ./avvia-telefono.sh --model qwen3-vl:32b --vlm qwen3-vl:32b
 cd "$(dirname "$0")" || exit 1
 TS=$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
 if [[ ! -x "$TS" ]]; then
@@ -29,4 +30,4 @@ if command -v lsof >/dev/null; then
 fi
 echo "3/3  Avvio il server (pagina, Ollama, voce)…"
 PY=python3; [[ -x .venv-tts/bin/python ]] && PY=.venv-tts/bin/python
-PYTHONUNBUFFERED=1 exec "$PY" server.py --port 8000
+PYTHONUNBUFFERED=1 exec "$PY" server.py --port 8000 "$@"

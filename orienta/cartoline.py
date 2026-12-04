@@ -12,6 +12,7 @@ secondi alla risposta vocale. Finito il lotto, il VLM esce dalla memoria e l'ass
 """
 import base64
 import json
+import os
 import queue
 import threading
 import time
@@ -21,7 +22,18 @@ from datetime import datetime, timezone
 from . import agente
 
 VLM = 'qwen3.5'         # 9.7B, vede le immagini; ~15-30 s a foto su M1 Pro
-RIPOSO = 90             # secondi senza frasi all'assistente prima di usare il VLM
+RIPOSO = 90             # secondi senza frasi all'assistente prima di usare il VLM (solo con poca memoria)
+
+
+def memoria_gb():
+    try:
+        return os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / 2 ** 30
+    except (ValueError, OSError, AttributeError):
+        return 0
+
+
+# con tanta memoria (es. GX10, 128 GB) assistente e VLM stanno caricati insieme: nessuna attesa, nessuno scambio
+MEMORIA_AMPIA = memoria_gb() >= 48
 CHIAVI = ('ambiente', 'fissi', 'temporanei', 'scritte', 'frase')
 
 PROMPT = """Sei gli occhi di un sistema che guida a piedi una persona dentro un edificio. Descrivi in italiano questa foto, scattata dalla persona.
@@ -68,6 +80,11 @@ class Descrittore:
         self.ultima_frase = 0.0         # aggiornato dal server a ogni richiesta all'assistente
         threading.Thread(target=self._giro, daemon=True).start()
 
+    @staticmethod
+    def scambia():
+        """True se VLM e assistente vanno alternati in memoria (modelli diversi su una macchina piccola)."""
+        return VLM != agente.MODEL and not MEMORIA_AMPIA
+
     def accoda(self, env, fid):
         if (env, fid) not in self.attesa:
             self.attesa.add((env, fid))
@@ -87,16 +104,16 @@ class Descrittore:
     def _giro(self):
         while True:
             env, fid = self.q.get()
-            while time.time() - self.ultima_frase < RIPOSO:          # l'assistente sta lavorando: aspetto
+            while self.scambia() and time.time() - self.ultima_frase < RIPOSO:   # l'assistente sta lavorando: aspetto
                 time.sleep(5)
             ultima = self.q.empty()
             try:
-                self._una(env, fid, keep_alive=0 if ultima else '2m')
+                self._una(env, fid, keep_alive=(0 if ultima else '2m') if self.scambia() else '30m')
             except Exception as e:
                 self.log(f'CARTOLINA {env} {fid} non riuscita: {e}')
             finally:
                 self.attesa.discard((env, fid))
-            if self.q.empty():
+            if self.q.empty() and self.scambia():
                 try:
                     agente.prepara_modello()     # l'assistente torna in memoria prima della prossima frase
                 except Exception:

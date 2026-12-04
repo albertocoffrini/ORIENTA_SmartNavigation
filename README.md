@@ -8,6 +8,7 @@ posizione sul grafo dei percorsi; tu puoi parlargli ("portami in cucina", "sono 
 
 ```
 ./avvia-telefono.sh          # Tailscale (https privato) + server; apri sul telefono l'indirizzo stampato
+./avvia-telefono.sh --model qwen3-vl:32b --vlm qwen3-vl:32b    # modelli più grandi (es. sul GX10)
 ```
 
 Prima volta (Mac o Linux): `python3 -m venv .venv-tts && .venv-tts/bin/pip install -r requirements.txt`, e la voce

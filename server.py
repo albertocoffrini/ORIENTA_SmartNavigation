@@ -4,6 +4,7 @@
 Uso:
     python3 server.py                       # porta 8000, modello qwen3:8b
     python3 server.py --port 8000 --model qwen3.5:2b    # più leggero, meno preciso
+    python3 server.py --model qwen3-vl:32b --vlm qwen3-vl:32b   # su una macchina grande (GX10): un modello solo, più capace
 
 Indirizzi:
     /, /web/…, /dati/…   la pagina, il suo codice e gli ambienti
@@ -252,9 +253,11 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description='Orienta: pagina + assistente + voce')
     ap.add_argument('--port', type=int, default=8000)
-    ap.add_argument('--model', default=agente.MODEL)
+    ap.add_argument('--model', default=agente.MODEL, help='modello dell\'assistente (Ollama)')
+    ap.add_argument('--vlm', default=cartoline.VLM, help='modello che descrive le foto (Ollama, deve vedere le immagini)')
     a = ap.parse_args()
     agente.MODEL = a.model
+    cartoline.VLM = a.vlm
     print(voce.carica_voce())
     threading.Thread(target=lambda: print(voce.carica_ascolto()), daemon=True).start()
     try:
@@ -266,7 +269,8 @@ def main():
     if cartoline.vlm_installato():
         descrittore = cartoline.Descrittore(FOTO, foto_lock, foto_elenco, foto_scrivi, log=voce.dbg)
         n = descrittore.accoda_mancanti()
-        print(f'Descrizioni delle foto con {cartoline.VLM}' + (f': {n} da fare' if n else ''))
+        print(f'Descrizioni delle foto con {cartoline.VLM}' + (f': {n} da fare' if n else '') +
+              ('' if descrittore.scambia() else ' (resta in memoria insieme all\'assistente)'))
     else:
         print(f'Descrizioni delle foto spente: manca il modello {cartoline.VLM} (ollama pull {cartoline.VLM})')
     print(f'Orienta su http://localhost:{a.port}  (Ctrl+C per fermare)')
