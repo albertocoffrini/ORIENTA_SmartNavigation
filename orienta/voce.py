@@ -56,7 +56,11 @@ def carica_voce():
     if PiperVoice and VOICE_FILE.exists():
         _voice = PiperVoice.load(str(VOICE_FILE))
         return f'Voce pronta: {VOICE_FILE.stem}' + ('' if FFMPEG else ' (senza ffmpeg: audio wav)')
-    return 'Voce neurale non disponibile: la pagina userà la voce del telefono.'
+    if not PiperVoice:
+        why = 'Piper non si importa (.venv-tts/bin/pip install -r requirements.txt)'
+    else:
+        why = f'manca il file {VOICE_FILE.relative_to(ROOT)} (non è in git: copialo da un altro computer)'
+    return f'Voce neurale non disponibile, {why}: la pagina userà la voce del telefono.'
 
 
 def voce_pronta():
