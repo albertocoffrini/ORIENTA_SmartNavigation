@@ -242,15 +242,40 @@ Prima di ogni frase della persona ricevi lo «Stato della persona» aggiornato: 
 
 
 # ---------- la risposta, una frase alla volta ----------
+# l'inizio tipico di un ragionamento ad alta voce (modelli che pensano sempre, anche con think=False)
+RAGIONA = re.compile(r"\s*(?:<think>|ok(?:ay)?[,.]? (?:so|let|the|i|we|now)\b|alright|let me|let's|hmm|well,|so,? the user|the user|we need|i need|first,|wait\b)", re.I)
+
+
 class Frasi:
-    """Taglia il testo che arriva a pezzi in frasi intere, e le passa a emetti appena sono pronte."""
+    """Taglia il testo che arriva a pezzi in frasi intere, e le passa a emetti appena sono pronte.
+    Se il modello comincia a ragionare ad alta voce, butta tutto fino a </think> (o tutto, se non chiude)."""
 
     FINE = re.compile(r'[.!?…](?=\s)')
 
-    def __init__(self, emetti):
-        self.buf, self.tutte, self.emetti = '', [], emetti
+    def __init__(self, emetti, log=print):
+        self.buf, self.tutte, self.emetti, self.log = '', [], emetti, log
+        self.inizio, self.deciso, self.pensa = '', False, False
+        self.scartati = 0
 
     def aggiungi(self, pezzo):
+        if not self.deciso:                       # i primi caratteri: risposta o ragionamento?
+            self.inizio += pezzo
+            if '</think>' in self.inizio:
+                self.scartati += self.inizio.index('</think>')
+                pezzo, self.deciso = self.inizio.split('</think>', 1)[1], True
+            elif len(self.inizio.strip()) < 20:
+                return
+            elif RAGIONA.match(self.inizio):
+                self.pensa, self.deciso = True, True
+                return
+            else:
+                pezzo, self.deciso = self.inizio, True
+        elif self.pensa:
+            self.inizio += pezzo
+            if '</think>' not in self.inizio:
+                return
+            self.scartati += self.inizio.index('</think>')
+            pezzo, self.pensa = self.inizio.split('</think>', 1)[1], False
         self.buf += pezzo
         while True:
             x = self.FINE.search(self.buf, 12)
@@ -260,6 +285,15 @@ class Frasi:
             self.buf = self.buf[x.end():]
 
     def fine(self):
+        if not self.deciso and not RAGIONA.match(self.inizio):
+            self.buf += self.inizio               # risposta corta («Ciao!»): non era ragionamento
+        elif self.pensa:
+            self.scartati += len(self.inizio)
+            self.log(f'RAGIONAMENTO scartato, senza risposta: {self.inizio[:300]!r}')
+        if self.scartati:
+            self.log(f'RAGIONAMENTO scartato ({self.scartati} caratteri): il modello pensa ad alta voce, meglio una versione «instruct»')
+            self.scartati = 0
+        self.inizio, self.deciso, self.pensa = '', False, False
         self._fuori(self.buf)
         self.buf = ''
 
@@ -312,7 +346,7 @@ def rispondi(mondo, stato, testo, sessione='', log=print, emetti=None):
 def _regista(m, stato, testo, u, storia, log, fuori):
     t = Regista(m, stato, testo, u)
     msgs = [{'role': 'system', 'content': t.sistema()}, *storia[-STORIA:], {'role': 'user', 'content': t.frase()}]
-    frasi = Frasi(fuori)
+    frasi = Frasi(fuori, log)
     for giro in range(GIRI):
         body = {'model': agente.MODEL, 'messages': msgs, 'stream': True, 'think': False, 'keep_alive': '30m',
                 'options': {'temperature': 0.3, 'top_p': 0.9, 'repeat_penalty': 1.1, 'num_predict': 200}}
