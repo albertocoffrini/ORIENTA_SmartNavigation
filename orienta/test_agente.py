@@ -94,6 +94,15 @@ class Regole(unittest.TestCase):
             out = agente.rispondi(CASA, IN_NAV, frase, log=lambda *_: None)
             self.assertEqual((out['fonte'], out['azioni'][0]['tipo'], out['azioni'][0]['nodo']), ('regole', 'riposiziona', nodo), frase)
 
+    def test_dove_sono_dalla_posizione_del_telefono(self):
+        dopo = dict(IN_NAV, nodo='S1', stanza='Ufficio', sicurezza=1.0)
+        for frase in ('dove sono?', 'dove mi trovo adesso?', 'in che stanza sono?'):
+            out = agente.rispondi(CASA, dopo, frase, log=lambda *_: None)
+            self.assertEqual((out['fonte'], out['azioni']), ('regole', []), frase)
+            self.assertIn('Ufficio', out['risposta'], frase)
+        out = agente.rispondi(CASA, dict(FERMO, partenza='S1'), 'dove sono?', log=lambda *_: None)
+        self.assertIn('ufficio', out['risposta'])
+
     def test_sono_qui_sempre_senza_modello(self):
         out = agente.rispondi(CASA, IN_NAV, 'sono in ufficio', log=lambda *_: None)
         self.assertEqual((out['fonte'], out['azioni'][0]['nodo']), ('regole', 'S1'))

@@ -235,31 +235,31 @@ Se la persona dice dove si trova usa sono_qui. Per saluti, domande e chiacchiere
 Luoghi: {', '.join(dict.fromkeys(stanze))}"""
 
     def stato_testo(self):
-        """Lo stato del momento: va in un messaggio a parte, subito prima della frase dell'utente.
-        Completo solo se la frase parla di posizione o percorso: se il modello piccolo vede le indicazioni,
-        le ripete anche a «grazie» o «che bella giornata»."""
+        """Lo stato del momento, rifatto a ogni frase con i dati appena arrivati dal telefono: va in un messaggio a
+        parte, subito prima della frase. Sempre completo: senza i dati del percorso
+        il modello piccolo le svolte se le inventa."""
         m, st = self.m, self.st
-        if st.get('navigazione') and not PERCORSO_RE.search(nrm(self.said)):
-            meta = f" verso {m.name_of(st['destinazione'])}" if st.get('destinazione') else ''
-            return f'Situazione adesso: navigazione in corso{meta}. Le indicazioni le dà già la guida a voce: non ripeterle.'
+        AGG = 'Situazione adesso (aggiornata ora: vale più di quanto detto prima nella conversazione): '
         if not st.get('navigazione'):
             parti = ['navigazione non in corso']
             if st.get('partenza'):
-                parti.append(f"partenza scelta: {m.name_of(st['partenza'])}")
+                parti.append(f"la persona è in: {m.name_of(st['partenza'])}")
             if st.get('destinazione'):
                 parti.append(f"destinazione scelta: {m.name_of(st['destinazione'])}")
-            return 'Situazione adesso: ' + '; '.join(parti) + '.'
+            return AGG + '; '.join(parti) + '.'
         parti = ['navigazione in corso']
         if st.get('destinazione'):
             parti.append(f"meta: {m.name_of(st['destinazione'])}")
-        parti.append(f"posizione stimata: {st.get('stanza') or 'corridoio o passaggio'} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%)")
+        dove = st.get('stanza') or 'corridoio o passaggio'
+        vicino = f", vicino a {m.name_of(st['nodo'])}" if st.get('nodo') and st['nodo'] in m.by_id else ''
+        parti.append(f"posizione stimata: {dove}{vicino} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%)")
         if st.get('percorso'):
             parti.append('percorso da qui: ' + ' → '.join(st['percorso']))
         if st.get('metri_rimanenti') is not None:
             parti.append(f"mancano circa {st['metri_rimanenti']} metri")
         if st.get('prossima_svolta'):
             parti.append(f"prossima svolta: {st['prossima_svolta']}")
-        return 'Situazione adesso: ' + '; '.join(parti) + '.'
+        return AGG + '; '.join(parti) + '. Le indicazioni le dà già la guida a voce: ripetile solo se te le chiede.'
 
 
 PERCORSO_RE = re.compile(r'\b(dove|quant\w*|manca\w*|perch\w*|gir\w*|svolt\w*|strada|percorso|destra|sinistra|dritto|arriv\w*|meta|'
@@ -469,8 +469,30 @@ def risposta_foto(nodo, mondo):
     return f'Ok, la metto {prep} {nome}. ' + FOTO_RISPOSTA[4:]
 
 
+DOVE_RE = re.compile(r'\b(dove (?:sono|mi trovo|siamo|ci troviamo)|in che (?:stanza|posto|punto) (?:sono|siamo|mi trovo)|'
+                     r'che (?:stanza|posto) [eè]|mi sono pers[oa]|non so dove)\b')
+
+
+def dove_sono(mondo, stato):
+    """La posizione come la sa il telefono adesso, detta senza passare dal modello (che a volte la inventa)."""
+    st, m = stato or {}, mondo
+    if not st.get('navigazione'):
+        return f"Mi hai detto che sei in {m.name_of(st['partenza'])}." if st.get('partenza') else 'Non lo so ancora: dimmi dove sei.'
+    dove = st.get('stanza')
+    vicino = m.name_of(st['nodo']) if st.get('nodo') in m.by_id and not m.generic(m.by_id[st['nodo']]) else None
+    sic = st.get('sicurezza') or 0
+    if not dove and not vicino:
+        return 'Non ne sono sicura: dimmi dove sei, o cosa vedi.'
+    t = f"Sei in {dove}" if dove else 'Sei in un passaggio'
+    if vicino and (not dove or nrm(vicino) not in nrm(dove)):
+        t += f', vicino a {vicino}'
+    return t + ('.' if sic >= 0.6 else ', ma non ne sono sicura: se è sbagliato dimmi dove sei.')
+
+
 def comando_certo(mondo, stato, testo):
-    """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi, foto, posizione relativa, "sono qui"."""
+    """Comandi che vanno eseguiti sempre, senza lasciarli al modello: fermarsi, foto, «dove sono», posizione relativa, "sono qui"."""
+    if DOVE_RE.search(nrm(testo)) and not parse_rules(testo, mondo.luoghi):
+        return {'risposta': dove_sono(mondo, stato), 'parla': True, 'azioni': [], 'fonte': 'regole'}
     if (stato or {}).get('navigazione') and STOP_RE.search(nrm(testo)):
         return {'risposta': 'Ok, mi fermo.', 'parla': True, 'azioni': [{'tipo': 'ferma'}], 'fonte': 'regole'}
     if SEGNA_RE.search(nrm(testo)):
