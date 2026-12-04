@@ -40,6 +40,7 @@ class StatoUtente:
         self.arrivata = None        # (luogo, quando)
         self.percorso = {}          # percorso, metri_rimanenti, prossima_svolta
         self.segnalazioni = []      # [(nota, luogo, quando)], le ultime
+        self.memoria = []           # cose da ricordare sulla persona, scritte dal modello (strumento «ricorda»)
 
     # ---------- aggiornamenti ----------
     def dal_telefono(self, m, st):
@@ -105,4 +106,6 @@ class StatoUtente:
             r.append('- Nessuna meta: se vuole andare da qualche parte, chiedile dove.')
         for nota, luogo, quando in self.segnalazioni[-3:]:
             r.append(f'- Ha segnalato: «{nota}»' + (f' in {luogo}' if luogo else '') + f' ({fa(quando)}).')
+        for x in self.memoria:
+            r.append(f'- Da ricordare: {x}')
         return '\n'.join(r)

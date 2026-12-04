@@ -264,8 +264,10 @@ function statoTelefono() {
   return s;
 }
 
-/* manda una frase a /api/agente (o /api/regole); il grafo va solo la prima volta o quando cambia */
-async function chiediAlMac(percorso, testo, extra = {}) {
+/* manda una frase a /api/agente (o /api/regole); il grafo va solo la prima volta o quando cambia.
+   Con onEv la risposta arriva a pezzi (una riga JSON per azione o frase, mentre il modello scrive): onEv riceve ogni pezzo,
+   la funzione ritorna la risposta completa. */
+async function chiediAlMac(percorso, testo, extra = {}, onEv = null) {
   const M = mondo(), mid = envId + '-' + impronta(JSON.stringify(M));
   const base = { sessione: AG.sessione, testo, mondo_id: mid, ...extra };
   const post = b => fetch(percorso, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b),
@@ -274,7 +276,27 @@ async function chiediAlMac(percorso, testo, extra = {}) {
   if (r.status === 409) r = await post({ ...base, mondo: M }); // il server si era riavviato
   if (!r.ok) throw Error(percorso + ' ' + r.status);
   AG.mondoInviato = mid;
-  return r.json();
+  if (!onEv || !/ndjson/.test(r.headers.get('Content-Type') || '')) {
+    const o = await r.json();
+    if (onEv) { if (o.azioni && o.azioni.length) await onEv({ azioni: o.azioni }); if (o.parla !== false) await onEv({ frase: o.risposta }); }
+    return o;
+  }
+  const rd = r.body.getReader(), dec = new TextDecoder();
+  let buf = '', fine = null;
+  for (;;) {
+    const { value, done } = await rd.read();
+    buf += done ? '' : dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const riga = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!riga) continue;
+      const ev = JSON.parse(riga);
+      if (ev.fine) fine = ev.fine; else await onEv(ev);
+    }
+    if (done) break;
+  }
+  if (!fine) throw Error('risposta interrotta');
+  return fine;
 }
 
 /* un luogo come lo indica il server → oggetto della pianta */
@@ -342,15 +364,23 @@ async function handleUtterance(text) {
   chatLine('me', text);
   AG.busy = true; HF.busyT = performance.now(); conv.state('penso');
   try {
-    const o = await chiediAlMac('api/agente', text, { stato: statoTelefono() });
     AG.dopo = [];
-    const avviata = await eseguiAzioni(o.azioni);
-    if (run) logEv('assistente', `${o.fonte}: ${JSON.stringify(o.azioni)}`);
-    chatLine('bot', o.risposta);
-    if (!avviata) say(o.risposta);
-    AG.dopo.splice(0).forEach(f => f());   // es. la prima indicazione verso la nuova meta, dopo la risposta
+    // le azioni si eseguono appena arrivano, le frasi si dicono mentre il modello scrive le successive
+    let avviata = false, detto = '';
     const live = $('#vLive');
-    if (live) { live.textContent = o.risposta; live.style.display = 'block'; clearTimeout(AG.tm); AG.tm = setTimeout(() => (live.style.display = 'none'), 7000); }
+    const o = await chiediAlMac('api/agente', text, { stato: statoTelefono(), stream: true }, async ev => {
+      if (ev.azioni) { if (await eseguiAzioni(ev.azioni)) avviata = true; }
+      if (ev.frase) {
+        if (!detto) conv.state();
+        detto += (detto ? ' ' : '') + ev.frase;
+        if (!avviata) say(ev.frase);   // se è partita la guida, il percorso lo annuncia lei
+        if (live) { live.textContent = detto; live.style.display = 'block'; clearTimeout(AG.tm); }
+      }
+    });
+    if (run) logEv('assistente', `${o.fonte}: ${JSON.stringify(o.azioni)}`);
+    if (detto || o.risposta) chatLine('bot', detto || o.risposta);
+    AG.dopo.splice(0).forEach(f => f());   // es. la prima indicazione verso la nuova meta, dopo la risposta
+    if (live && detto) AG.tm = setTimeout(() => (live.style.display = 'none'), 7000);
   } catch (e) {
     dbg('errore assistente ' + e);
     const a = 'Non riesco a parlare con Orienta sul Mac: controlla che il server sia acceso.';

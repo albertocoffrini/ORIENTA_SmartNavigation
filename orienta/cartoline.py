@@ -1,5 +1,6 @@
-"""Cartoline: a ogni foto segnata il modello (lo stesso dell'assistente: uno solo per tutto) aggiunge una
-descrizione strutturata, se è un modello che vede le immagini.
+"""Cartoline: a ogni foto segnata un modello che vede le immagini aggiunge una descrizione strutturata.
+Il modello è a parte (--vlm, anche piccolo: lavora in background e nessuno lo aspetta); se manca, si usa quello
+dell'assistente quando vede le immagini.
 
     descrizione = {ambiente, fissi: [...], temporanei: [...], scritte: [...], frase, modello, quando}
 
@@ -7,7 +8,7 @@ descrizione strutturata, se è un modello che vede le immagini.
 - temporanei: lo stato del momento (oggetti a terra, ostacoli…), che scade
 - frase: breve, da dire a chi cammina
 
-Le descrizioni le fa un filo in background, una foto alla volta. Con un modello che non vede (es. qwen3:8b)
+Le descrizioni le fa un filo in background, una foto alla volta. Senza un modello che vede
 le foto si salvano lo stesso, senza descrizione: si possono descrivere poi, avviando con un modello che vede.
 """
 import base64
@@ -18,6 +19,8 @@ import time
 from datetime import datetime, timezone
 
 from . import agente
+
+MODELLO = None          # il modello delle foto, scelto dal server
 
 PROMPT = """Sei gli occhi di un sistema che guida a piedi una persona dentro un edificio. Descrivi in italiano questa foto, scattata dalla persona.
 Nota della persona: «{nota}».
@@ -33,7 +36,7 @@ Rispondi SOLO con un oggetto JSON con le chiavi ambiente (stringa), fissi (lista
 def descrivi(jpg_path, nota=''):
     """Foto → descrizione strutturata (dict). Solleva un'eccezione se il modello non risponde o il JSON non va."""
     img = base64.b64encode(jpg_path.read_bytes()).decode()
-    body = {'model': agente.MODEL, 'stream': False, 'think': False, 'format': 'json', 'keep_alive': '30m',
+    body = {'model': MODELLO, 'stream': False, 'think': False, 'format': 'json', 'keep_alive': '30m',
             'options': {'temperature': 0, 'num_predict': 600},
             'messages': [{'role': 'user', 'content': PROMPT.format(nota=nota or '—'), 'images': [img]}]}
     out = agente.ollama('/api/chat', body, timeout=300)
@@ -47,14 +50,14 @@ def descrivi(jpg_path, nota=''):
     lista = lambda v: [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else ([str(v)] if v else [])
     return {'ambiente': str(d.get('ambiente') or '').strip(), 'fissi': lista(d.get('fissi')),
             'temporanei': lista(d.get('temporanei')), 'scritte': lista(d.get('scritte')),
-            'frase': str(d['frase']).strip(), 'modello': agente.MODEL,
+            'frase': str(d['frase']).strip(), 'modello': MODELLO,
             'quando': datetime.now(timezone.utc).isoformat(timespec='seconds')}
 
 
-def modello_vede():
-    """True se il modello in uso accetta immagini (capacità «vision» secondo Ollama)."""
+def modello_vede(modello):
+    """True se il modello accetta immagini (capacità «vision» secondo Ollama)."""
     try:
-        return 'vision' in agente.ollama('/api/show', {'model': agente.MODEL}, timeout=10).get('capabilities', [])
+        return 'vision' in agente.ollama('/api/show', {'model': modello}, timeout=10).get('capabilities', [])
     except Exception:
         return False
 
@@ -71,7 +74,7 @@ class Descrittore:
         if (env, fid) not in self.attesa:
             self.attesa.add((env, fid))
             self.q.put((env, fid))
-            self.log(f'CARTOLINA {env} {fid} in coda (con {agente.MODEL})')
+            self.log(f'CARTOLINA {env} {fid} in coda (con {MODELLO})')
 
     def accoda_mancanti(self):
         """All'avvio: tutte le foto di tutti gli ambienti ancora senza descrizione."""
@@ -101,7 +104,7 @@ class Descrittore:
         if not f or f.get('descrizione') or not jpg.is_file():
             return
         t = time.time()
-        self.log(f'CARTOLINA {env} {fid} la descrivo con {agente.MODEL}…')
+        self.log(f'CARTOLINA {env} {fid} la descrivo con {MODELLO}…')
         d = descrivi(jpg, f.get('nota', ''))
         with self.lock:                          # rileggo: intanto la foto può essere stata spostata o eliminata
             elenco = self.leggi(env)

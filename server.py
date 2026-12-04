@@ -2,13 +2,14 @@
 """Orienta: serve la pagina al telefono e fa da ingresso al "cervello" sul Mac (cartella orienta/).
 
 Uso:
-    python3 server.py                       # porta 8000, modello qwen3:8b
-    python3 server.py --port 8000 --model qwen3.5:2b    # più leggero, meno preciso
-    python3 server.py --model qwen3-vl:32b              # un modello solo per tutto (assistente e foto)
+    python3 server.py                                          # porta 8000, modello qwen3:8b, foto senza descrizione
+    python3 server.py --model qwen3:30b-a3b --vlm qwen3-vl:8b  # assistente veloce + modello piccolo per le foto
+    python3 server.py --classico                               # l'assistente di prima: regole fisse, poi il modello
 
 Indirizzi:
     /, /web/…, /dati/…   la pagina, il suo codice e gli ambienti
-    /api/agente          frase + stato del telefono → risposta e azioni (orienta/agente.py)
+    /api/agente          frase + stato del telefono → risposta e azioni (orienta/regista.py; con "stream": true
+                         le azioni e le frasi arrivano una riga JSON alla volta, mentre il modello scrive)
     /api/regole          frase → osservazioni con le sole regole fisse (test del microfono)
     /api/llm             stato di Ollama
     /api/stt             audio → testo con Whisper (orienta/voce.py), per l'ascolto continuo
@@ -45,7 +46,7 @@ except ImportError:
         os.environ['ORIENTA_NO_REEXEC'] = '1'
         os.execv(str(VENV / 'bin' / 'python'), [str(VENV / 'bin' / 'python'), str(Path(__file__).resolve()), *sys.argv[1:]])
 
-from orienta import agente, cartoline, voce    # noqa: E402
+from orienta import agente, cartoline, regista, voce    # noqa: E402
 from orienta.grafo import Mondo             # noqa: E402
 from orienta.luoghi import describe, parse_rules   # noqa: E402
 
@@ -82,7 +83,8 @@ def foto_scrivi(env, elenco):
 # campi della foto che il telefono può scrivere (posizione e direzione in unità della pianta, come i nodi)
 CAMPI_FOTO = ('x', 'y', 'dir', 'nodo', 'nota', 'quando', 'sicurezza', 'posizione', 'thumb')
 
-descrittore = None                           # coda delle descrizioni delle foto (orienta/cartoline.py), se il modello vede
+descrittore = None                           # coda delle descrizioni delle foto (orienta/cartoline.py), se c'è un modello che vede
+CLASSICO = False                             # --classico: l'assistente di prima (orienta/agente.py)
 
 mondi = collections.OrderedDict()            # id del grafo (impronta calcolata dal telefono) → Mondo
 mondi_lock = threading.Lock()
@@ -179,10 +181,42 @@ class Handler(BaseHTTPRequestHandler):
         if solo_regole:
             evs = parse_rules(testo, m.luoghi)
             return self.send_json(200, {'eventi': [describe(e) for e in evs]})
-        t0 = time.time()
-        out = agente.rispondi(m, req.get('stato') or {}, testo, str(req.get('sessione') or ''), log=voce.dbg)
+        t0, args = time.time(), (m, req.get('stato') or {}, testo, str(req.get('sessione') or ''))
+        if CLASSICO:
+            out = agente.rispondi(*args, log=voce.dbg)
+        elif req.get('stream'):
+            return self.agente_flusso(args, t0, testo)
+        else:
+            out = regista.rispondi(*args, log=voce.dbg)
         voce.dbg(f'AGENTE {time.time() - t0:.1f}s ({out.get("fonte")}, {agente.MODEL}) «{testo}» -> {json.dumps(out, ensure_ascii=False)}')
         return self.send_json(200, out)
+
+    def agente_flusso(self, args, t0, testo):
+        """Una riga JSON per evento ({"azioni"} o {"frase"}), mentre il modello scrive; in fondo {"fine": risposta completa}."""
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+        prima = []
+
+        def riga(o):
+            if 'frase' in o and not prima:
+                prima.append(time.time() - t0)
+            try:
+                self.wfile.write((json.dumps(o, ensure_ascii=False) + '\n').encode())
+                self.wfile.flush()
+            except OSError:
+                pass                     # il telefono ha chiuso: il modello finisce lo stesso, lo stato resta giusto
+        try:
+            out = regista.rispondi(*args, log=voce.dbg, emetti=riga)
+        except Exception as e:
+            voce.dbg(f'AGENTE errore {e}')
+            out = {'risposta': '', 'parla': False, 'azioni': [], 'fonte': 'errore'}
+        riga({'fine': out})
+        voce.dbg(f'AGENTE {time.time() - t0:.1f}s, prima frase {prima[0] if prima else 0:.1f}s ({out.get("fonte")}, {agente.MODEL}) '
+                 f'«{testo}» -> {json.dumps(out, ensure_ascii=False)}')
 
     def foto(self):
         """{env, foto: {id, x, y, dir, …}, jpg?: base64} salva o modifica; {env, id, elimina: true} la sposta nel cestino;
@@ -254,9 +288,14 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description='Orienta: pagina + assistente + voce')
     ap.add_argument('--port', type=int, default=8000)
-    ap.add_argument('--model', default=agente.MODEL, help='il modello Ollama, unico per tutto: assistente e descrizione delle foto')
+    ap.add_argument('--model', default=agente.MODEL, help="il modello Ollama dell'assistente (conversazione e strumenti)")
+    ap.add_argument('--vlm', default='', help='il modello Ollama che descrive le foto (che vede le immagini); se manca, quello '
+                    "dell'assistente se vede le immagini")
+    ap.add_argument('--classico', action='store_true', help="l'assistente di prima: regole fisse, poi il modello")
     a = ap.parse_args()
-    agente.MODEL = a.model
+    global CLASSICO
+    agente.MODEL, CLASSICO = a.model, a.classico
+    regista.FOTO = lambda env: foto_elenco(env) if NOME_OK.match(env or '') else []
     print(voce.carica_voce())
     threading.Thread(target=lambda: print(voce.carica_ascolto()), daemon=True).start()
     try:
@@ -265,12 +304,17 @@ def main():
     except Exception:
         print(f"Attenzione: Ollama non risponde o manca il modello {agente.MODEL}. L'assistente userà solo le regole.")
     global descrittore
-    if cartoline.modello_vede():
+    vlm = a.vlm or agente.MODEL
+    if cartoline.modello_vede(vlm):
+        cartoline.MODELLO = vlm
         descrittore = cartoline.Descrittore(FOTO, foto_lock, foto_elenco, foto_scrivi, log=voce.dbg)
         n = descrittore.accoda_mancanti()
-        print(f'Descrizioni delle foto con {agente.MODEL}' + (f': {n} da fare' if n else ''))
+        print(f'Descrizioni delle foto con {vlm}' + (f': {n} da fare' if n else ''))
+    elif a.vlm:
+        print(f'Descrizioni delle foto spente: {a.vlm} non vede le immagini o non è scaricato (ollama pull {a.vlm})')
     else:
-        print(f'Descrizioni delle foto spente: {agente.MODEL} non vede le immagini (le foto si salvano lo stesso)')
+        print(f'Descrizioni delle foto spente: {agente.MODEL} non vede le immagini; per descriverle avvia con --vlm (es. qwen3-vl:8b)')
+    print('Assistente: ' + ('classico (regole fisse, poi il modello)' if CLASSICO else f'regista ({agente.MODEL} decide e usa gli strumenti)'))
     print(f'Orienta su http://localhost:{a.port}  (Ctrl+C per fermare)')
     ThreadingHTTPServer(('0.0.0.0', a.port), Handler).serve_forever()
 

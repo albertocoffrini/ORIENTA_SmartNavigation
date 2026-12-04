@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
 # Avvia Orienta per il telefono attraverso Tailscale (indirizzo https privato e fisso).
-# Va sul Mac e su Linux (es. GX10).   Uso:  ./avvia-telefono.sh        Ctrl+C per fermare
-#   ./avvia-telefono.sh qwen3:8b         con quel modello (uno solo per tutto: assistente e foto)
-#   ./avvia-telefono.sh                  ti mostra i modelli scaricati e chiede quale usare
+# Va sul Mac e su Linux (es. GX10).   Ctrl+C per fermare.
+#   ./avvia-telefono.sh qwen3:8b                      assistente con qwen3:8b, foto senza descrizione
+#   ./avvia-telefono.sh qwen3:30b-a3b qwen3-vl:8b     assistente + un modello (piccolo) che descrive le foto
+#   ./avvia-telefono.sh                               ti mostra i modelli scaricati e chiede quali usare
 cd "$(dirname "$0")" || exit 1
-MODEL=""
+MODEL=""; VLM=""
 if [[ -n "$1" && "$1" != -* ]]; then MODEL="$1"; shift; fi
+if [[ -n "$MODEL" && -n "$1" && "$1" != -* ]]; then VLM="$1"; shift; fi
+MODELS=()
+if command -v ollama >/dev/null && LIST=$(ollama list 2>/dev/null | awk 'NR>1{print $1}') && [[ -n "$LIST" ]]; then
+  while IFS= read -r m; do MODELS+=("$m"); done <<< "$LIST"
+fi
+scegli() {   # $1 domanda, $2 risposta se si preme invio
+  local s; read -r -p "$1" s
+  if [[ "$s" =~ ^[0-9]+$ ]] && (( s >= 1 && s <= ${#MODELS[@]} )); then echo "${MODELS[$((s-1))]}"; else echo "${s:-$2}"; fi
+}
 if [[ -z "$MODEL" ]]; then
-  if command -v ollama >/dev/null && LIST=$(ollama list 2>/dev/null | awk 'NR>1{print $1}') && [[ -n "$LIST" ]]; then
-    echo "Modelli scaricati (uno solo farà tutto: conversazione e descrizione delle foto):"
-    mapfile -t MODELS <<< "$LIST" 2>/dev/null || { MODELS=(); while IFS= read -r m; do MODELS+=("$m"); done <<< "$LIST"; }
+  if (( ${#MODELS[@]} )); then
+    echo "Modelli scaricati:"
     for i in "${!MODELS[@]}"; do echo "  $((i+1)))  ${MODELS[$i]}"; done
-    read -r -p "Quale usare? numero o nome [qwen3:8b]: " SCELTA
-    if [[ "$SCELTA" =~ ^[0-9]+$ ]] && (( SCELTA >= 1 && SCELTA <= ${#MODELS[@]} )); then MODEL="${MODELS[$((SCELTA-1))]}"; else MODEL="${SCELTA:-qwen3:8b}"; fi
+    MODEL=$(scegli "Assistente (conversazione e strumenti)? numero o nome [qwen3:8b]: " qwen3:8b)
+    VLM=$(scegli "Descrizione delle foto (che vede le immagini)? numero o nome [invio = nessuno]: " "")
   else
     MODEL="qwen3:8b"
   fi
 fi
-if command -v ollama >/dev/null && ! ollama show "$MODEL" >/dev/null 2>&1; then
-  echo "Il modello $MODEL non è scaricato:  ollama pull $MODEL"; exit 1
-fi
-echo "Modello: $MODEL"
+for M in "$MODEL" $VLM; do
+  if command -v ollama >/dev/null && ! ollama show "$M" >/dev/null 2>&1; then
+    echo "Il modello $M non è scaricato:  ollama pull $M"; exit 1
+  fi
+done
+echo "Assistente: $MODEL    Foto: ${VLM:-nessun modello (le foto si salvano senza descrizione)}"
 TS=$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
 if [[ ! -x "$TS" ]]; then
   echo "Tailscale non trovato. Mac: brew install --cask tailscale.  Linux: curl -fsSL https://tailscale.com/install.sh | sh"; exit 1
@@ -48,4 +59,4 @@ if command -v lsof >/dev/null; then
 fi
 echo "3/3  Avvio il server (pagina, Ollama, voce)…"
 PY=python3; [[ -x .venv-tts/bin/python ]] && PY=.venv-tts/bin/python
-PYTHONUNBUFFERED=1 exec "$PY" server.py --port 8000 --model "$MODEL" "$@"
+PYTHONUNBUFFERED=1 exec "$PY" server.py --port 8000 --model "$MODEL" ${VLM:+--vlm "$VLM"} "$@"
