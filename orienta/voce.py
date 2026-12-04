@@ -90,10 +90,16 @@ def carica_ascolto():
     if not WhisperModel:
         return 'Ascolto continuo non disponibile: manca faster-whisper in .venv-tts'
     try:
-        try:
-            _stt, dove = WhisperModel(STT_MODEL, device='mps', compute_type='float16'), 'GPU'
-        except Exception:                       # MPS di ctranslate2 è sperimentale: ripiego sulla CPU (~4 s a frase)
-            _stt, dove = WhisperModel(STT_MODEL, device='cpu', compute_type='int8'), 'CPU'
+        # GPU NVIDIA (CUDA, es. GX10), poi GPU del Mac (MPS, sperimentale), poi CPU (~4 s a frase su M1 Pro)
+        _stt = dove = None
+        for device, tipo, nome in (('cuda', 'float16', 'GPU NVIDIA'), ('mps', 'float16', 'GPU del Mac'), ('cpu', 'int8', 'CPU')):
+            try:
+                _stt, dove = WhisperModel(STT_MODEL, device=device, compute_type=tipo), nome
+                break
+            except Exception:
+                continue
+        if _stt is None:
+            return 'Whisper non disponibile su nessun dispositivo'
         return f'Ascolto continuo pronto (Whisper {STT_MODEL}, {dove})'
     except Exception as e:
         return f'Whisper non disponibile: {e}'

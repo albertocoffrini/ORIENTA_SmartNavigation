@@ -10,7 +10,10 @@ posizione sul grafo dei percorsi; tu puoi parlargli ("portami in cucina", "sono 
 ./avvia-telefono.sh          # Tailscale (https privato) + server; apri sul telefono l'indirizzo stampato
 ```
 
-Serve: Tailscale sul Mac e sul telefono, Ollama con `qwen3:8b` (`ollama pull qwen3:8b`) e, per descrivere le foto,
+Prima volta (Mac o Linux): `python3 -m venv .venv-tts && .venv-tts/bin/pip install -r requirements.txt`, e la voce
+Piper in `voci/it_IT-paola-medium.onnx` (non è in git). Whisper usa la GPU NVIDIA se c'è, altrimenti quella del Mac, altrimenti la CPU.
+
+Serve: Tailscale sul computer e sul telefono, Ollama con `qwen3:8b` (`ollama pull qwen3:8b`) e, per descrivere le foto,
 `qwen3.5` (`ollama pull qwen3.5`), l'ambiente `.venv-tts` con Piper e
 faster-whisper (voce e ascolto).
 

@@ -1,0 +1,5 @@
+# Ambiente Python di Orienta (.venv-tts): voce (Piper) e ascolto (Whisper)
+#   python3 -m venv .venv-tts && .venv-tts/bin/pip install -r requirements.txt
+piper-tts>=1.8
+faster-whisper>=1.2
+numpy

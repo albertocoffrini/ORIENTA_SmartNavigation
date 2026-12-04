@@ -1,26 +1,32 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Avvia Orienta per il telefono attraverso Tailscale (indirizzo https privato e fisso).
-# Uso:  ./avvia-telefono.sh        Ctrl+C per fermare
-cd "${0:A:h}"
+# Va sul Mac e su Linux (es. GX10).   Uso:  ./avvia-telefono.sh        Ctrl+C per fermare
+cd "$(dirname "$0")" || exit 1
 TS=$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
 if [[ ! -x "$TS" ]]; then
-  echo "Tailscale non trovato: installalo con  brew install --cask tailscale  e accedi dall'app."; exit 1
+  echo "Tailscale non trovato. Mac: brew install --cask tailscale.  Linux: curl -fsSL https://tailscale.com/install.sh | sh"; exit 1
 fi
 echo "1/3  Controllo Tailscale…"
 if ! "$TS" status >/dev/null 2>&1; then
-  echo "     Tailscale non è collegato: apri l'app Tailscale sul Mac e accedi, poi rilancia."; exit 1
+  echo "     Tailscale non è collegato. Mac: apri l'app e accedi.  Linux: sudo tailscale up.  Poi rilancia."; exit 1
 fi
 echo "2/3  Attivo l'indirizzo https (se compare un link, aprilo e conferma: serve solo la prima volta)…"
-"$TS" serve --bg 8000 || { echo "     Non riuscito: in login.tailscale.com/admin/dns attiva MagicDNS e 'Enable HTTPS', poi rilancia."; exit 1; }
+if ! "$TS" serve --bg 8000; then
+  echo "     Non riuscito. Su Linux, una volta sola: sudo tailscale set --operator=\$USER"
+  echo "     In login.tailscale.com/admin/dns servono MagicDNS e 'Enable HTTPS'. Poi rilancia."; exit 1
+fi
 URL=$("$TS" serve status 2>/dev/null | grep -o 'https://[^ ]*' | head -1)
 echo
 echo "     Apri sul telefono:  ${URL:-(vedi 'tailscale serve status')}"
 echo "     (sul telefono l'app Tailscale deve essere attiva)"
 echo
 # un Orienta rimasto acceso userebbe il codice vecchio: lo chiudo
-OLD=$(lsof -ti tcp:8000 -sTCP:LISTEN 2>/dev/null)
-if [[ -n "$OLD" ]] && ps -p $OLD -o command= | grep -q "server.py"; then
-  echo "     Chiudo il server Orienta ancora acceso (codice vecchio)…"; kill $OLD; sleep 1
+if command -v lsof >/dev/null; then
+  OLD=$(lsof -ti tcp:8000 -sTCP:LISTEN 2>/dev/null | head -1)
+  if [[ -n "$OLD" ]] && ps -p "$OLD" -o command= | grep -q "server.py"; then
+    echo "     Chiudo il server Orienta ancora acceso (codice vecchio)…"; kill "$OLD"; sleep 1
+  fi
 fi
 echo "3/3  Avvio il server (pagina, Ollama, voce)…"
-PYTHONUNBUFFERED=1 exec python3 server.py --port 8000
+PY=python3; [[ -x .venv-tts/bin/python ]] && PY=.venv-tts/bin/python
+PYTHONUNBUFFERED=1 exec "$PY" server.py --port 8000
