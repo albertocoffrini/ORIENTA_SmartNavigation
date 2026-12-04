@@ -81,10 +81,13 @@ function maneuvers(G,est){const r=Core.route(G,est.b,run.dest);if(!r)return null
   if(Math.abs(df)>=30&&Math.abs(df)<=140&&(deg>2||Math.abs(df)>=50))list.push({node:path[i],next:path[i+1],dist:d,tt:Core.turnText(df)});
   d+=eo.len;if(list.length>=2)break;}
  return {list,total:est.distNext+r.len};}
+/* arrivata: la meta si chiude ma Orienta continua a seguire la persona; una nuova meta riparte da qui, senza perdere la direzione */
+function arrivo(){const d=run.dest;run.arrived=true;run.arrivedAt=d;run.dest=null;run.ann=new Set();run.log.events.push({t:nowS(),type:'arrivo',text:nameOf(d)});
+ $('#sDest').value='';say(`Ci sei: ${nameOf(d)}. Dimmi se vuoi andare da un'altra parte.`);drawNav();status();}
 function guide(est){
  if(!run.dest||run.arrived||est.mass<0.45)return;
  const G=run.G,D=Core.nodeM(G,run.dest),once=(k,t)=>{if(run.ann.has(k))return false;run.ann.add(k);say(t);return true;};
- if(Math.hypot(D.x-est.x,D.y-est.y)<1){run.arrived=true;say(`Sei arrivato: ${nameOf(run.dest)}.`);return;}
+ if(Math.hypot(D.x-est.x,D.y-est.y)<1){arrivo();return;}
  const A=Core.nodeM(G,est.a),dA=Math.hypot(A.x-est.x,A.y-est.y);
  const viaB=pathLen(est.b,est.distNext),viaA=est.a===run.dest?dA:pathLen(est.a,dA);
  if(viaA+0.5<viaB){once('back'+est.a+'>'+est.b,`Stai andando nella direzione sbagliata: torna indietro verso ${nameOf(est.a)}.`);return;}

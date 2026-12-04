@@ -34,6 +34,7 @@ faster-whisper (voce e ascolto).
 | `web/ascolto.js`, `web/voce.js` | microfono sempre aperto, voce in uscita | telefono |
 | `web/mappa.js`, `web/editor.js`, `web/procedura.js`, `web/base.js`, `web/avvio.js` | disegno, sezione Pianta, procedura guidata, avvio | telefono |
 | `orienta/agente.py` | **l'assistente**: Ollama + strumenti (`best_path`, `sono_qui`, …) → azioni | Mac |
+| `orienta/utente.py` | stato della persona (dov'è, dove vuole andare, dov'è arrivata, cosa ha segnalato), aggiornato a ogni frase e messo nel system prompt | Mac |
 | `orienta/luoghi.py` | nomi dei luoghi, regole fisse per le frasi tipiche | Mac |
 | `orienta/grafo.py` | grafo, percorso più breve, nomi dei punti | Mac |
 | `orienta/relativa.py` | «ho l'ufficio alle spalle», «appena passato a sinistra» → tratti di grafo con il verso | Mac |

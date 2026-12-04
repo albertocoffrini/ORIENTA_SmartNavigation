@@ -23,7 +23,7 @@ import json
 import re
 import urllib.request
 
-from . import relativa
+from . import relativa, utente
 from .luoghi import FACE_RE, describe, expand, nrm, parse_route, parse_rules, side_of, toks
 
 OLLAMA = 'http://127.0.0.1:11434'
@@ -84,9 +84,10 @@ def prepara_modello():
 class Turno:
     """Una frase dell'utente: esegue gli strumenti e raccoglie le azioni per il telefono."""
 
-    def __init__(self, mondo, stato, testo):
+    def __init__(self, mondo, stato, testo, u=None):
         self.m, self.st, self.said = mondo, dict(stato or {}), testo
         self.azioni, self.parla = [], True
+        self.u = u
 
     # ---------- strumenti ----------
     def best_path(self, destinazione='', partenza='', girato_verso='', **_):
@@ -220,7 +221,7 @@ class Turno:
              'neg': bool(e.get('neg')), 'descrizione': describe(e)} for e in evs]}
 
     def sistema(self):
-        """Istruzioni fisse (uguali a ogni frase: Ollama può riusare il calcolo già fatto)."""
+        """Istruzioni, poi lo stato della persona aggiornato a questa frase (in fondo: la parte fissa resta uguale)."""
         m = self.m
         stanze = [p.name for p in m.luoghi.list if not (p.kind == 'node' and p.obj.get('type') == 'porta')]
         return f"""Sei Orienta, un'assistente vocale cordiale che accompagna a piedi una persona in un edificio ({m.title}). Parli italiano, in modo naturale, come un'amica che conosce bene il posto.
@@ -228,43 +229,16 @@ Le risposte vengono lette ad alta voce mentre la persona cammina: brevi (una o d
 Rispondi a quello che la persona ha appena detto. Se saluta, saluta; se ringrazia, rispondi con naturalezza; se chiede «perché», spiega usando il percorso.
 NON ripetere posizione o indicazioni se la persona non le chiede: la guida a voce le dà già da sola al momento giusto. Non ripetere frasi che hai già detto.
 Parla alla persona («sei in …», «gira a …»). Usa forme neutre, senza maschile o femminile («ci sei quasi», non «sei arrivato/a»).
-Per posizione, distanze, svolte e percorso usa solo la «Situazione adesso»; se un dato manca, dì che non lo sai. Non inventare mai luoghi, distanze o lati.
-Non scrivere mai nomi di strumenti, parametri o la Situazione tra parentesi.
+Per posizione, meta, distanze, svolte e percorso usa solo lo «Stato della persona» qui sotto; se un dato manca, dì che non lo sai. Non inventare mai luoghi, distanze o lati.
+Non scrivere mai nomi di strumenti, parametri o lo Stato tra parentesi.
 Non sai com'è fatto un luogo (mobili, colori, oggetti) perché non lo vedi: se te lo chiedono, dì che non hai ancora una descrizione.
 Se la persona dice dove si trova usa sono_qui. Per saluti, domande e chiacchiere non usare strumenti.
-Luoghi: {', '.join(dict.fromkeys(stanze))}"""
+Luoghi: {', '.join(dict.fromkeys(stanze))}
 
-    def stato_testo(self):
-        """Lo stato del momento, rifatto a ogni frase con i dati appena arrivati dal telefono: va in un messaggio a
-        parte, subito prima della frase. Sempre completo: senza i dati del percorso
-        il modello piccolo le svolte se le inventa."""
-        m, st = self.m, self.st
-        AGG = 'Situazione adesso (aggiornata ora: vale più di quanto detto prima nella conversazione): '
-        if not st.get('navigazione'):
-            parti = ['navigazione non in corso']
-            if st.get('partenza'):
-                parti.append(f"la persona è in: {m.name_of(st['partenza'])}")
-            if st.get('destinazione'):
-                parti.append(f"destinazione scelta: {m.name_of(st['destinazione'])}")
-            return AGG + '; '.join(parti) + '.'
-        parti = ['navigazione in corso']
-        if st.get('destinazione'):
-            parti.append(f"meta: {m.name_of(st['destinazione'])}")
-        dove = st.get('stanza') or 'corridoio o passaggio'
-        vicino = f", vicino a {m.name_of(st['nodo'])}" if st.get('nodo') and st['nodo'] in m.by_id else ''
-        parti.append(f"posizione stimata: {dove}{vicino} (sicurezza {round(100 * (st.get('sicurezza') or 0))}%)")
-        if st.get('percorso'):
-            parti.append('percorso da qui: ' + ' → '.join(st['percorso']))
-        if st.get('metri_rimanenti') is not None:
-            parti.append(f"mancano circa {st['metri_rimanenti']} metri")
-        if st.get('prossima_svolta'):
-            parti.append(f"prossima svolta: {st['prossima_svolta']}")
-        return AGG + '; '.join(parti) + '. Le indicazioni le dà già la guida a voce: ripetile solo se te le chiede.'
+{self.u.testo() if self.u else ''}"""
 
 
-PERCORSO_RE = re.compile(r'\b(dove|quant\w*|manca\w*|perch\w*|gir\w*|svolt\w*|strada|percorso|destra|sinistra|dritto|arriv\w*|meta|'
-                         r'lontan\w*|vicin\w*|metri|passi|prossim\w*|adesso|ora|poi|dopo|qui|qua|indicazion\w*|sbagliat\w*|perso|persa)\b')
-TRACCE = re.compile(r'\[?\s*(?:Stato|Situazione adesso)\b[^\]]*\]?|\b(?:girato_verso|best_path|sono_qui|posizione_relativa|aggiorna_posizione|segna_punto|ferma_navigazione)\b[^.]*\.?', re.I)
+TRACCE = re.compile(r'\[?\s*(?:Stato della persona|Stato|Situazione adesso)\b[^\]]*\]?|\b(?:girato_verso|best_path|sono_qui|posizione_relativa|aggiorna_posizione|segna_punto|ferma_navigazione)\b[^.]*\.?', re.I)
 
 
 def pulisci(testo):
@@ -314,13 +288,12 @@ def conferma(nome, res, args):
 
 
 def rispondi_con_modello(mondo, stato, testo, sessione='', log=print):
-    turno = Turno(mondo, stato, testo)
+    u = utente.utente(sessione)
+    u.dal_telefono(mondo, stato)
+    turno = Turno(mondo, stato, testo, u)
     storia = _storie.setdefault(sessione, [])
     storia.append({'role': 'user', 'content': testo})
-    # la storia contiene le frasi così come dette; lo stato va solo sull'ultima (il resto resta identico)
-    # istruzioni e storia restano identiche da una frase all'altra (Ollama riusa il calcolo); la situazione va subito prima della frase
-    msgs = [{'role': 'system', 'content': turno.sistema()}, *storia[-STORIA:-1],
-            {'role': 'system', 'content': turno.stato_testo()}, {'role': 'user', 'content': testo}]
+    msgs = [{'role': 'system', 'content': turno.sistema()}, *storia[-STORIA:]]
     out = ollama('/api/chat', {'model': MODEL, 'messages': msgs, 'tools': TOOLS, 'stream': False, 'think': False,
                                'keep_alive': '30m', 'options': {'temperature': 0.2, 'top_p': 0.9, 'repeat_penalty': 1.15,
                                                                 'num_predict': 150}}, timeout=45)
@@ -405,6 +378,23 @@ def relativa_certa(mondo, stato, testo):
 
 
 INTENTO = re.compile(r'\b(portami|porta mi|accompagnami|guidami|vorrei andare|voglio andare|devo andare|andiamo|vado|vorrei arrivare)\b')
+
+
+def in_cammino_certo(mondo, stato, testo):
+    """Mentre Orienta segue la persona: «portami in X» / «voglio andare in X» cambia (o mette) la meta, senza ripartire."""
+    st, L, m = stato or {}, mondo.luoghi, mondo
+    if not st.get('navigazione'):
+        return None
+    t = nrm(testo).replace('porta mi', 'portami')
+    if not INTENTO.search(t):
+        return None
+    R = parse_route(t, L)
+    D = L.node(R['dest'], R['dest'])
+    if not D:
+        return None
+    r = m.route(st['nodo'], D) if st.get('nodo') else None
+    return {'risposta': f'Ok, andiamo in {m.name_of(D)}' + (f", circa {round(r['len'])} metri." if r else '.'),
+            'parla': True, 'fonte': 'regole', 'azioni': [{'tipo': 'cambia_destinazione', 'nodo': D}]}
 
 
 def da_fermo_certo(mondo, stato, testo):
@@ -498,8 +488,8 @@ def comando_certo(mondo, stato, testo):
     if SEGNA_RE.search(nrm(testo)):
         a = azione_foto(mondo, testo)
         return {'risposta': risposta_foto(a['nodo'], mondo), 'parla': True, 'azioni': [a], 'fonte': 'regole'}
-    return (relativa_certa(mondo, stato, testo) or posizione_certa(mondo, stato, testo) or indizi_certi(mondo, stato, testo)
-            or da_fermo_certo(mondo, stato, testo))
+    return (in_cammino_certo(mondo, stato, testo) or relativa_certa(mondo, stato, testo) or posizione_certa(mondo, stato, testo)
+            or indizi_certi(mondo, stato, testo) or da_fermo_certo(mondo, stato, testo))
 
 
 def indizi_certi(mondo, stato, testo):
@@ -512,7 +502,16 @@ def indizi_certi(mondo, stato, testo):
 
 
 def rispondi(mondo, stato, testo, sessione='', log=print):
-    """Punto d'ingresso: comando certo → subito; altrimenti il modello; se non risponde, le regole."""
+    """Punto d'ingresso: comando certo → subito; altrimenti il modello; se non risponde, le regole.
+    Prima e dopo, lo stato della persona (orienta/utente.py) si aggiorna con il telefono e con le azioni decise."""
+    u = utente.utente(sessione)
+    u.dal_telefono(mondo, stato)
+    out = _rispondi(mondo, stato, testo, sessione, log)
+    u.dalle_azioni(mondo, out.get('azioni'))
+    return out
+
+
+def _rispondi(mondo, stato, testo, sessione, log):
     certo = comando_certo(mondo, stato, testo)
     if certo:
         storia = _storie.setdefault(sessione, [])

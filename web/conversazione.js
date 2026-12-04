@@ -232,7 +232,7 @@ async function llmCheck() {
     : `Assistente IA non collegato (${esc(LLM.why || '')}). Uso solo le frasi tipiche.`;
 }
 
-const AG = { busy: false, sessione: Math.random().toString(36).slice(2), mondoInviato: null, tm: 0 };
+const AG = { dopo: [], busy: false, sessione: Math.random().toString(36).slice(2), mondoInviato: null, tm: 0 };
 const sensorsReady = () => settings.sim || sens.nMot > 0;
 
 /* il grafo in forma compatta: il server lo tiene in memoria finché non cambia */
@@ -252,7 +252,7 @@ function statoTelefono() {
     destinazione: run ? run.dest : $('#sDest').value || null };
   if (run && run.est) {
     const e = run.est;
-    Object.assign(s, { nodo: e.b, stanza: roomAt(e.x, e.y), sicurezza: +e.mass.toFixed(2), passi: run.idx });
+    Object.assign(s, { nodo: e.b, stanza: roomAt(e.x, e.y), sicurezza: +e.mass.toFixed(2), passi: run.idx, arrivato_a: run.arrivedAt || null });
     const r = run.dest && Core.route(run.G, e.b, run.dest);
     if (r) s.percorso = [...new Set(r.path.map(id => graph.nodes.find(n => n.id === id)).filter(n => n && !generic(n)).map(n => n.name))];
     const m = run.dest && maneuvers(run.G, e);
@@ -297,11 +297,12 @@ async function eseguiAzioni(azioni) {
         $('#routeLive').style.display = 'block';
       }
     } else if (a.tipo === 'cambia_destinazione' && run) {
-      Object.assign(run, { dest: a.nodo, ann: new Set(), arrived: false });
+      Object.assign(run, { dest: a.nodo, ann: new Set(), arrived: false, arrivedAt: null });
       run.log.dest = a.nodo;
       logEv('nuova_destinazione', nameOf(a.nodo));
+      if (![...$('#sDest').options].some(o => o.value === a.nodo)) { picked.add(a.nodo); fillSelects(); }
       $('#sDest').value = a.nodo;
-      guide(run.est); drawNav();
+      AG.dopo.push(() => run && guide(run.est)); drawNav();
     } else if (a.tipo === 'riposiziona') {
       relocate(a.nodo, a.verso);
     } else if (a.tipo === 'riposiziona_ipotesi' && run) {
@@ -342,10 +343,12 @@ async function handleUtterance(text) {
   AG.busy = true; HF.busyT = performance.now(); conv.state('penso');
   try {
     const o = await chiediAlMac('api/agente', text, { stato: statoTelefono() });
+    AG.dopo = [];
     const avviata = await eseguiAzioni(o.azioni);
     if (run) logEv('assistente', `${o.fonte}: ${JSON.stringify(o.azioni)}`);
     chatLine('bot', o.risposta);
     if (!avviata) say(o.risposta);
+    AG.dopo.splice(0).forEach(f => f());   // es. la prima indicazione verso la nuova meta, dopo la risposta
     const live = $('#vLive');
     if (live) { live.textContent = o.risposta; live.style.display = 'block'; clearTimeout(AG.tm); AG.tm = setTimeout(() => (live.style.display = 'none'), 7000); }
   } catch (e) {

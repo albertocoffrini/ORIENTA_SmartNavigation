@@ -20,14 +20,23 @@ function sayPhone(text,onend){
   lastUtt=u;   // tiene vivo l'oggetto: alcuni browser lo perdono e non chiamano onend
   if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(()=>speechSynthesis.speak(u),80);}else speechSynthesis.speak(u);
  }catch(e){onend&&onend();}}
-function hfSay(text,onend){dbg('parla: '+text);HF.speaking=true;HF.sayT=performance.now();const fin=()=>{HF.speaking=false;HF.hold=performance.now()+500;onend&&onend();};
+/* in fila: se arrivano due frasi insieme (risposta + indicazione), la seconda aspetta la fine della prima */
+let hfCoda=Promise.resolve();
+function hfSay(text,onend){hfCoda=hfCoda.then(()=>new Promise(fine=>{let ok=false;hfSay1(text,()=>{if(ok)return;ok=true;fine();onend&&onend();});}));}
+function hfSay1(text,onend){dbg('parla: '+text);HF.speaking=true;HF.sayT=performance.now();const fin=()=>{HF.speaking=false;HF.hold=performance.now()+500;onend&&onend();};
  try{HF.src2&&HF.src2.stop();}catch(e){}
  fetch('api/tts?t='+encodeURIComponent(text)).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer();})
   .then(ab=>new Promise((ok,ko)=>HF.ctx.decodeAudioData(ab,ok,ko)))
   .then(buf=>{const src=HF.ctx.createBufferSource();src.buffer=buf;src.connect(HF.ctx.destination);HF.src2=src;src.onended=fin;src.start();
    setTimeout(()=>{if(HF.speaking&&HF.src2===src)fin();},buf.duration*1000+1500);})
-  .catch(e=>{dbg('voce via audiocontext fallita '+e);HF.speaking=false;sayPhone(text,onend);});}
-function say(text,onend){setInstr(text);if(run)logEv('voce',text);pauseRec();if(typeof HF!=='undefined')HF.sayT=performance.now();
+  .catch(e=>{dbg('voce via audiocontext fallita '+e);HF.speaking=false;sayPhone(text,onend);setTimeout(()=>onend&&onend(),15000);});}
+/* tutte le frasi in fila, qualunque voce si usi: la seconda aspetta la fine della prima (prima si sovrapponevano o si tagliavano);
+   ogni frase ha un tempo massimo, perché alcuni browser non avvisano quando hanno finito */
+let sayCoda=Promise.resolve();
+function say(text,onend){setInstr(text);if(run)logEv('voce',text);
+ sayCoda=sayCoda.then(()=>new Promise(fine=>{let ok=false;const f=()=>{if(ok)return;ok=true;clearTimeout(t);fine();onend&&onend();};
+  const t=setTimeout(f,4000+String(text).length*110);say1(text,f);}));}
+function say1(text,onend){pauseRec();if(typeof HF!=='undefined')HF.sayT=performance.now();
  if(typeof HF!=='undefined'&&HF.on&&HF.ctx&&TTS.ok&&settings.macVoice!==false){try{speechSynthesis.cancel();ttsAudio.pause();}catch(e){}hfSay(text,onend);return;}
  if(TTS.ok&&settings.macVoice!==false){let done=false;const fin=()=>{if(done)return;done=true;ttsAudio.onended=ttsAudio.onerror=null;onend&&onend();};
   try{speechSynthesis.cancel();}catch(e){}

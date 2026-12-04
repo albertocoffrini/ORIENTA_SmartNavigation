@@ -103,6 +103,22 @@ class Regole(unittest.TestCase):
         out = agente.rispondi(CASA, dict(FERMO, partenza='S1'), 'dove sono?', log=lambda *_: None)
         self.assertIn('ufficio', out['risposta'])
 
+    def test_nuova_meta_in_cammino_senza_ripartire(self):
+        arrivata = dict(IN_NAV, destinazione=None, nodo='cucina', arrivato_a='cucina')
+        for frase in ('portami in bagno', 'voglio andare in bagno'):
+            out = agente.rispondi(CASA, arrivata, frase, log=lambda *_: None)
+            self.assertEqual((out['fonte'], out['azioni']), ('regole', [{'tipo': 'cambia_destinazione', 'nodo': 'S3'}]), frase)
+
+    def test_stato_della_persona(self):
+        from orienta import utente
+        agente.rispondi(CASA, dict(IN_NAV, destinazione=None, arrivato_a='cucina'), 'ciao', sessione='t-stato', log=lambda *_: None)
+        self.assertIn('È arrivata in cucina', utente.utente('t-stato').testo())
+        agente.rispondi(CASA, dict(IN_NAV, destinazione=None), 'sono in ufficio', sessione='t-stato', log=lambda *_: None)
+        agente.rispondi(CASA, dict(IN_NAV, destinazione=None), 'portami in bagno', sessione='t-stato', log=lambda *_: None)
+        t = utente.utente('t-stato').testo()
+        self.assertIn('Ha detto di essere in ufficio', t)
+        self.assertIn('Vuole andare in: bagno', t)
+
     def test_sono_qui_sempre_senza_modello(self):
         out = agente.rispondi(CASA, IN_NAV, 'sono in ufficio', log=lambda *_: None)
         self.assertEqual((out['fonte'], out['azioni'][0]['nodo']), ('regole', 'S1'))
