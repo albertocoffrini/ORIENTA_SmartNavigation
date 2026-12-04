@@ -17,9 +17,12 @@ from pathlib import Path
 os.environ.setdefault('HF_HUB_DISABLE_IMPLICIT_TOKEN', '1')   # il modello Whisper è pubblico: niente token
 
 try:
-    from piper import PiperVoice
+    from piper_tts import PiperVoice          # piper-tts 1.9 e successive
 except ImportError:
-    PiperVoice = None
+    try:
+        from piper import PiperVoice          # piper-tts fino alla 1.8
+    except ImportError:
+        PiperVoice = None
 try:
     from faster_whisper import WhisperModel
     import numpy as np

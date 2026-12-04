@@ -37,7 +37,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 VENV = HERE / '.venv-tts'
 try:
-    import piper  # noqa: F401  (solo per sapere se siamo già nell'ambiente giusto)
+    import importlib.util
+    if not (importlib.util.find_spec('piper_tts') or importlib.util.find_spec('piper')):   # siamo già nell'ambiente giusto?
+        raise ImportError
 except ImportError:
     if (VENV / 'bin' / 'python').exists() and Path(sys.prefix).resolve() != VENV.resolve() and not os.environ.get('ORIENTA_NO_REEXEC'):
         os.environ['ORIENTA_NO_REEXEC'] = '1'
